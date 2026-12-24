@@ -1,0 +1,129 @@
+{
+  "checked_at": "2026-12-25",
+  "code_coverage_baseline": {
+    "commit": "108a4f2be9fd6ac9f12d5fc9822abc04a26f4070",
+    "scope": "实验一至七的回归基线"
+  },
+  "sources": [
+    {
+      "id": "local-manual-docx",
+      "title": "计组实验指导书",
+      "path": "docs/manuals/计组实验指导书.docx",
+      "type": "local-manual",
+      "sha256": "c8dbcfa68e489687ea0c018b2f5f333cc821af094d9225c7dafc59c3c1c065a0",
+      "confidence": "A-",
+      "key_locations": [
+        "第三章实验目录",
+        "实验七 基本模型机的设计与实现，图3-13",
+        "实验七 基本模型机的设计与实现，表3-6",
+        "实验七 基本模型机的设计与实现，2、实验步骤，⑸ 读写程序，② 联机读/写微程序和机器指令"
+      ],
+      "notes": "目录有17个实验，正文只到实验七。表3-6首字为058110，联机读/写一节把C8JHE1定位为装载的十六进制格式文件名。"
+    },
+    {
+      "id": "renrendoc-c9jh20146",
+      "title": "组成原理实验箱C9JH20146",
+      "url": "https://www.renrendoc.com/paper/160526140.html",
+      "type": "public-preview",
+      "http_status": 200,
+      "uploaded_at": "2021-11-03",
+      "pages": 115,
+      "preview_pages": 5,
+      "confidence": "B+",
+      "notes": "公开预览含17项目录、概述和摘要，正文第8-17实验未公开。实验十二至十七页码比本地同文目录少1。"
+    },
+    {
+      "id": "book118-cjh",
+      "title": "组成原理实验箱CJH分析.doc",
+      "url": "https://max.book118.com/html/2016/0608/45154676.shtm",
+      "type": "public-preview",
+      "http_status": 200,
+      "pages": 115,
+      "confidence": "B",
+      "notes": "公开目录和摘要可与C9JH来源交叉核对，未据其推定实验正文或原厂协议。"
+    },
+    {
+      "id": "hytc-composition-lab",
+      "title": "组成原理实验室",
+      "url": "http://cs.hytc.edu.cn/lab/info/1040/1543.htm",
+      "type": "institutional-index",
+      "http_status": 200,
+      "published_at": "2020-11-03",
+      "confidence": "B",
+      "notes": "独立高校页面写明使用DVCC系统，并列出实验八、九名称。还写作扩展8253定时/计数器。未提供正文。"
+    },
+    {
+      "id": "wenku-c8jh-university",
+      "title": "DVCC-C8JH计算机组成原理实验指导书",
+      "url": "https://wenku.so.com/d/79aaca446cf112d5f18c88ed6eb02e6a",
+      "type": "related-version",
+      "http_status": 200,
+      "uploaded_at": "2018-05-13",
+      "confidence": "B",
+      "notes": "公开记录标明李翠玉主编、沈阳工业大学、2010年8月。目录按7项划分，实验六为数据通路，实验七为微控制器。"
+    },
+    {
+      "id": "github-c8jh-manual",
+      "path": "docs/manuals/C8JH-实验指导书.pdf",
+      "sha256": "23858158fcc3d0af2339d8484f09b4a679bb7c52d4ecbcc8fa308d590df3741e",
+      "title": "C8JH Experiment Manual",
+      "url": "https://github.com/hellocheng37/C8JHVirtualLab/blob/main/references/manuals/C8JH_Experiment_Manual.pdf",
+      "type": "related-version",
+      "http_status": 200,
+      "pages": 19,
+      "confidence": "B",
+      "notes": "列6项基础实验，实验六为微控制器，表6.2含与本地表3-6相同的25个规范微字。不能替代C9JH第8-17实验正文。"
+    },
+    {
+      "id": "douban-composition-course",
+      "title": "计算机组成原理题解与实验指导",
+      "url": "https://book.douban.com/subject/2047443/",
+      "type": "related-version",
+      "http_status": 200,
+      "edition": "高等教育出版社，2006-7，ISBN 9787040194920",
+      "confidence": "B-",
+      "notes": "公开附录目录列出实验八、九，但只到实验十六和三个课程设计。与目标指导书的版本关系未确认。"
+    },
+    {
+      "id": "renrendoc-dvcc-overview-41p",
+      "title": "实验一DVCC实验机研系统概述",
+      "url": "https://www.renrendoc.com/paper/264797036.html",
+      "type": "related-version",
+      "http_status": 200,
+      "pages": 41,
+      "confidence": "C+",
+      "notes": "异代讲稿，出现R0-R3、ISP1032E、8255A/8253A。只作同系列版本差异旁证。"
+    },
+    {
+      "id": "github-dvcc-sim-manual",
+      "title": "DvccSimulationEnvironment 软件使用手册",
+      "path": "docs/manuals/DvccSimulationEnvironment/dvcc 使用手册.pdf",
+      "url": "https://github.com/HarleyEhrich/DvccSimulationEnvironment/blob/fdb082eb52c18a95015fc12058824345875cf038/handbook/dvcc%20使用手册.pdf",
+      "sha256": "b53f2b02a97b6a3a051d4e92855732e3e2c3f60866d52490e3094bbe7894c5f3",
+      "type": "third-party",
+      "pages": 19,
+      "license": "Apache-2.0",
+      "notes": "第 2.3 节列出信号与微指令字段，第 2.4 节说明微代码文件。"
+    },
+    {
+      "id": "github-dvcc-sim",
+      "title": "HarleyEhrich/DvccSimulationEnvironment",
+      "url": "https://github.com/HarleyEhrich/DvccSimulationEnvironment",
+      "type": "third-party",
+      "http_status": 200,
+      "license": "Apache-2.0",
+      "commit_checked": "fdb082eb52c18a95015fc12058824345875cf038",
+      "confidence": "C",
+      "notes": "实际解析$与＄、两/四位地址，并通过正则和固定切片容忍.dvc记录尾注。实验七样例的$M0000108105对应规范字058110。实验七样例的0D为068201，与表3-6的048201只差WE位。非原厂固件，厂方勘误状态未知。"
+    },
+    {
+      "id": "github-c8jh-virtual-lab",
+      "title": "hellocheng37/C8JHVirtualLab",
+      "url": "https://github.com/hellocheng37/C8JHVirtualLab",
+      "type": "third-party",
+      "http_status": 200,
+      "confidence": "C",
+      "notes": "第三方C8JH实现。其解析器支持$、＄、GBK￥及;#//注释，属于C8JH兼容扩展。teachingProgram()也将0D的WE置1，可作独立实现旁证，厂方勘误状态仍未知。"
+    }
+  ]
+}
