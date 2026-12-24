@@ -25,7 +25,8 @@
 .sk-window h1 { font-weight:800; font-size:clamp(18px,2vw,25px); line-height:1.28; letter-spacing:.07em }
 .sk-book { display:grid; grid-template-columns:26% minmax(0,1fr); gap:3%; flex:1; min-height:0; padding-block:16px }
 .sk-book > * { overflow:auto; scrollbar-color:#8a7d5e44 transparent; scrollbar-width:thin }
-.sk-index { border-right:1px solid #b8b098; padding-right:12px }
+.sk-index { border-right:1px solid #b8b098; padding-right:8px }
+.sk-index button { font-size:15px }
 .sk-index h3 { text-align:center; margin-bottom:9px }
 .sk-index button,.sk-steps button { width:100%; display:flex; align-items:baseline; gap:8px; padding:10px 6px; border-bottom:1px dotted #8d8676; text-align:left; line-height:1.4 }
 .sk-index button span:first-child,.sk-steps button span:first-child { flex:none; width:1.3em; font:14px var(--mono); text-align:center }
@@ -39,6 +40,14 @@
 .sk-steps { margin-top:12px; border-top:1px solid #a09886 }
 .sk-steps button { padding:5px 4px; font-size:15px }
 .sk-lesson .sk-expected { color:#384f69; margin-top:8px }
+.sk-registers {
+  display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); margin:14px 0 0;
+  border-block:1px solid #aca58d; font:14px/1.55 var(--mono); text-align:center;
+}
+.sk-registers div { padding:4px 0 }
+.sk-registers dt { font-size:12px; color:#675c49 }
+.sk-registers dd { margin:0; color:#193959; font-weight:bold }
+.sk-registers + details { margin-top:0; border-top:0 }
 .sk-lesson details { margin-top:20px; padding-top:10px; border-top:1px solid #98927c }
 .sk-lesson summary { font-weight:700; cursor:pointer }
 .sk-lesson details p { margin:8px 0 }
@@ -47,6 +56,7 @@
 .sk-paper footer button { padding:4px 12px; border:1px solid currentColor; color:#852d20; font-weight:bold }
 .sk-paper footer button:hover { background:#842417; color:#faf3dc }
 @media(max-width:780px) {
+  .sk-registers { grid-template-columns:repeat(5,minmax(0,1fr)) }
   .sk-paper { padding:16px 12px; font-size:14px }
   .sk-paper::before,.sk-paper > header span,.sk-stamp { display:none }
   .sk-book { display:flex; flex-direction:column; gap:7px; padding-block:6px }

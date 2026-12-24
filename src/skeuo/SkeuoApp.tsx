@@ -22,7 +22,7 @@ function toggleRun() {
   } else if (state.snapshot.selMicro) {
     state.startContinuous()
   } else {
-    state.showToast('连续运行需将 JA6 拨至微控，或选择实验六、七。', 'warn')
+    state.showToast('连续运行需将 JA6 拨至微控，或选择实验六至九。', 'warn')
   }
 }
 
@@ -31,6 +31,9 @@ function Display({ reading }: { reading: string }) {
   const lab = getLab(labId)
   const bus = (byte: typeof snap.busLow) => byte.unknown ? 'XX' : hex(byte.value)
   const status = autoRunning ? '连续' : snap.runControl === 'stop' ? '停止' : snap.progMode === 'run' ? '单步' : modeNames[snap.progMode]
+  const registers = snap.selMicro && snap.microMode === 'dvcc'
+    ? 'R0 ' + hex(snap.r0) + ' R1 ' + hex(snap.r1) + ' R2 ' + hex(snap.r2)
+    : 'DR1 ' + hex(snap.dr1) + '　DR2 ' + hex(snap.dr2)
   return (
     <div className="sk-lcd-rim">
       <div className="sk-lcd">
@@ -38,7 +41,7 @@ function Display({ reading }: { reading: string }) {
         <div><span>{snap.selMicro ? '微控' : '手控'} · {status}</span><span>{lab.steps.length ? '步骤 ' + (selectedStep + 1) + '/' + lab.steps.length : '自由'}</span></div>
         <div><span>μPC {hex(snap.upc)}</span><span>BUS {bus(snap.busHigh)}{bus(snap.busLow)}</span></div>
         <div><span>OUT {hex(snap.outLatch)}</span><span>CLK {String(snap.pulseCount).padStart(4, '0')}</span></div>
-        <div className="sk-monitor-line">{snap.drivers.conflict ? '总线冲突' : reading || 'DR1 ' + hex(snap.dr1) + '　DR2 ' + hex(snap.dr2)}</div>
+        <div className="sk-monitor-line">{snap.drivers.conflict ? '总线冲突' : reading || registers}</div>
       </div>
     </div>
   )
@@ -149,7 +152,7 @@ export function SkeuoApp() {
       else if (key === '0') camera.current?.fit()
       else if (key === '+' || key === '=') camera.current?.zoom(1.3)
       else if (key === '-') camera.current?.zoom(0.77)
-      else if (/^[1-7]$/.test(key)) state.selectLab('lab' + key)
+      else if (/^[1-9]$/.test(key)) state.selectLab('lab' + key)
       else {
         const match = (Object.keys(tools) as Tool[]).find(item => tools[item][1] === key)
         if (match) setTool(current => current === match ? null : match)

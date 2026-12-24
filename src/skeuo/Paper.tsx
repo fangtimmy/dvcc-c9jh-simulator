@@ -1,6 +1,22 @@
 import { ALL_LABS, getLab } from '../labs'
+import type { BoardSnapshot } from '../sim/board'
 import { useApp } from '../store'
 import { hex } from './panel'
+
+function RegisterReadings({ snapshot }: { snapshot: BoardSnapshot }) {
+  const readings = {
+    'μPC': hex(snapshot.upc), PC: hex(snapshot.pc), IR: hex(snapshot.ir),
+    R0: hex(snapshot.r0), R1: hex(snapshot.r1), R2: hex(snapshot.r2),
+    'LS299': hex(snapshot.shift), CY: snapshot.cy, ZI: snapshot.zi, OUT: hex(snapshot.outLatch),
+  }
+  return (
+    <dl className="sk-registers" aria-label="模型机实测值">
+      {Object.entries(readings).map(([name, value]) => (
+        <div key={name}><dt>{name}</dt><dd>{value}</dd></div>
+      ))}
+    </dl>
+  )
+}
 
 export function Manual() {
   const { labId, stepDone, finished, selectedStep, runAllSteps, runStep, selectLab, selectStep, toast, snapshot } = useApp()
@@ -34,6 +50,7 @@ export function Manual() {
             <p>{step.detail}</p>
             {step.observe && <p className="sk-expected"><b>观察　</b>{step.observe}</p>}
           </section>}
+          {snapshot.selMicro && snapshot.microMode === 'dvcc' && <RegisterReadings snapshot={snapshot} />}
           <details open={!step}>
             <summary>实验原理与接线</summary>
             {lab.theory.map(note => <p key={note}>{note}</p>)}

@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { Board, type BoardSnapshot, type MainSwitch, type ProgMode, type RunControl, type RunMode } from './sim/board'
 import { ALL_LABS, getLab, LABS, type Lab, type LabAction } from './labs'
-import { MICRO_COMMENTS, microToHex, decodeMicro, defaultRom, MICRO_ROM_SIZE } from './sim/microcode'
+import { MICRO_COMMENTS, microToHex, decodeMicro, defaultRom, MICRO_ROM_SIZE, type MicroMode } from './sim/microcode'
+import { validateProgram, type ProgramImage } from './sim/programFile'
 
 export const board = new Board()
 
@@ -78,6 +79,8 @@ interface AppState {
   writeRomWord: (addr: number, word: number) => void
   loadDefaultRom: () => void
   importRom: (words: number[]) => void
+  importProgram: (image: ProgramImage) => void
+  setDecoderMode: (mode: MicroMode) => void
   dismissToast: () => void
   showToast: (text: string, tone?: Toast['tone']) => void
   selectStep: (index: number) => void
@@ -92,6 +95,7 @@ interface AppState {
 const LS_ROM = 'dvcc.rom.v1'
 const LS_FINISHED = 'dvcc.finished.v1'
 const LS_LAB = 'dvcc.lab.v1'
+const legacyRom = defaultRom()
 
 let traceSeq = 1
 let toastSeq = 1
@@ -117,9 +121,25 @@ function saveFinished(finished: Record<string, boolean>) {
 
 function persistRom() {
   try {
-    localStorage.setItem(LS_ROM, JSON.stringify(board.getRom()))
+    const { microMode, rom } = board.snapshot()
+    localStorage.setItem(LS_ROM, JSON.stringify({ mode: microMode, rom }))
   } catch {
     /* ignore */
+  }
+}
+
+function restoreRom() {
+  try {
+    const raw = localStorage.getItem(LS_ROM)
+    if (!raw) return
+    const parsed = JSON.parse(raw)
+    const { mode, rom } = Array.isArray(parsed) ? { mode: 'legacy', rom: parsed } : parsed
+    if ((mode !== 'legacy' && mode !== 'dvcc') || !Array.isArray(rom) || rom.length !== MICRO_ROM_SIZE) return
+    validateProgram({ mode, rom, ram: {} })
+    board.setDecoderMode(mode)
+    board.loadRom(rom)
+  } catch {
+    /* Storage may be unavailable, or an old image may be malformed. */
   }
 }
 
@@ -128,7 +148,7 @@ function hex(v: number, digits = 2): string {
 }
 
 function makeMicroTrace(addr: number | null, mir: number, snap: BoardSnapshot): TraceEntry {
-  const comment = addr === null ? '' : MICRO_COMMENTS[addr] ?? ''
+  const comment = snap.microMode === 'legacy' && addr !== null && legacyRom[addr] === mir ? MICRO_COMMENTS[addr] : ''
   const fields = decodeMicro(mir)
   return {
     id: traceSeq++,
@@ -139,7 +159,7 @@ function makeMicroTrace(addr: number | null, mir: number, snap: BoardSnapshot): 
     bus: snap.busLow.value,
     busHigh: snap.busHigh.value,
     text: addr === null ? `µIR=${microToHex(mir)}` : `${hex(addr)} · ${comment || '微指令'}`,
-    detail: `µIR=${microToHex(mir)}  A=${fields.a} B=${fields.b} C=${fields.c} UA=${hex(fields.ua)} → µPC=${hex(snap.upc)} · BUS=${hex(snap.busLow.value)}`,
+    detail: `µIR=${microToHex(mir)}  WE=${fields.we} B1B0=${fields.b1}${fields.b0} A=${fields.a} B=${fields.b} C=${fields.c} UA=${hex(fields.ua)} → µPC=${hex(snap.upc)} · BUS=${hex(snap.busLow.value)}`,
     conflict: snap.drivers.conflict,
   }
 }
@@ -156,6 +176,8 @@ function makeManualTrace(before: BoardSnapshot, after: BoardSnapshot): TraceEntr
   if (after.cy !== before.cy) changes.push(`CY=${after.cy}`)
   if (after.ir !== before.ir) changes.push(`IR=${hex(after.ir)}H`)
   if (after.r0 !== before.r0) changes.push(`R0=${hex(after.r0)}H`)
+  if (after.r1 !== before.r1) changes.push(`R1=${hex(after.r1)}H`)
+  if (after.r2 !== before.r2) changes.push(`R2=${hex(after.r2)}H`)
   if (after.ram[after.ar] !== before.ram[before.ar]) changes.push(`RAM[${hex(after.ar)}]=${hex(after.ram[after.ar])}H`)
   const addrText = after.selMicro ? '' : 'T4↑ '
   const text = changes.length ? `${addrText}${changes.join(' · ')}` : `${after.main.LDAR ? 'T3↑ ' : ''}脉冲完成 · BUS=${hex(after.busLow.value)}H`
@@ -186,6 +208,7 @@ export const useApp = create<AppState>((set, get) => {
   /** Execute action DSL directly on the circuit, gathering trace entries. */
   function executeActions(actions: LabAction[], collectTrace = true): TraceEntry[] {
     const entries: TraceEntry[] = []
+    let romChanged = false
     for (const action of actions) {
       switch (action.type) {
         case 'reset':
@@ -233,56 +256,40 @@ export const useApp = create<AppState>((set, get) => {
         case 'carryHigh':
           board.setCarryHigh(action.value)
           break
-        case 'pulse': {
-          const before = board.snapshot()
-          const result = board.pulse()
-          if (collectTrace) {
-            const after = board.snapshot()
-            if (after.selMicro && after.progMode === 'run') entries.push(makeMicroTrace(result.executedAddr, after.mir, after))
-            else if (after.selMicro && after.progMode === 'write') {
-              entries.push({
-                id: traceSeq++,
-                cycle: after.pulseCount,
-                kind: 'system',
-                addr: action.type === 'pulse' ? null : null,
-                mir: null,
-                bus: after.busLow.value,
-                busHigh: after.busHigh.value,
-                text: `编程写 · ROM[${hex(board.snapshot().ua)}]=${microToHex(after.mk)}`,
-                detail: `UA 开关选地址 0x${hex(board.snapshot().ua)}，MK24–1 数据 0x${microToHex(after.mk)} → 写入 28C16`,
-                conflict: false,
-              })
-            } else if (after.selMicro && after.progMode === 'read') {
-              entries.push(makeMicroTrace(after.lastExecAddr, after.mir, after))
-            } else {
-              entries.push(makeManualTrace(before, after))
-            }
-          }
-          break
-        }
-        case 'pulses': {
-          for (let i = 0; i < action.count; i++) {
-            const before = board.snapshot()
-            const result = board.pulse()
-            if (collectTrace) {
-              const after = board.snapshot()
-              if (after.selMicro && after.progMode === 'run') entries.push(makeMicroTrace(result.executedAddr, after.mir, after))
-              else if (after.selMicro) entries.push(makeMicroTrace(after.lastExecAddr, after.mir, after))
-              else entries.push(makeManualTrace(before, after))
-            }
-          }
-          break
-        }
+        case 'pulse':
+        case 'pulses':
         case 'runUntilOutput': {
-          const max = action.max ?? 400
+          let max = 1
+          if (action.type === 'pulses') max = action.count
+          if (action.type === 'runUntilOutput') max = action.max ?? 400
           for (let i = 0; i < max; i++) {
             const before = board.snapshot()
             const result = board.pulse()
+            if (result.wroteRom) romChanged = true
             if (collectTrace) {
               const after = board.snapshot()
-              entries.push(after.selMicro ? makeMicroTrace(result.executedAddr, after.mir, after) : makeManualTrace(before, after))
+              if (after.progMode !== 'run' && after.selMicro) {
+                const writing = after.progMode === 'write'
+                const word = writing ? after.mk : after.mir
+                entries.push({
+                  id: traceSeq++,
+                  cycle: after.pulseCount,
+                  kind: 'system',
+                  addr: after.ua,
+                  mir: word,
+                  bus: after.busLow.value,
+                  busHigh: after.busHigh.value,
+                  text: `编程${writing ? '写' : '读'} · ROM[${hex(after.ua)}]=${microToHex(word)}`,
+                  detail: writing ? 'MK24–1 → 28C16' : '28C16 → µIR',
+                  conflict: false,
+                })
+              } else if (after.selMicro) {
+                entries.push(makeMicroTrace(result.executedAddr, after.mir, after))
+              } else {
+                entries.push(makeManualTrace(before, after))
+              }
             }
-            if (result.load) break
+            if (action.type === 'runUntilOutput' && result.load) break
           }
           break
         }
@@ -294,14 +301,21 @@ export const useApp = create<AppState>((set, get) => {
           break
         case 'romDefault':
           board.loadDefaultRom()
-          persistRom()
+          romChanged = true
+          break
+        case 'dvccRom':
+          board.setDecoderMode('dvcc')
+          board.loadRom(action.words)
+          romChanged = true
           break
         case 'rom':
           board.writeRom(action.addr, action.word)
-          persistRom()
+          romChanged = true
           break
       }
     }
+    // Startup applies the last lab's wiring before restoring the user's ROM.
+    if (romChanged && get().initialized) persistRom()
     return entries
   }
 
@@ -309,10 +323,9 @@ export const useApp = create<AppState>((set, get) => {
     const state = getState()
     const snap = board.snapshot()
     const lab = getLab(state.labId)
-    const stepDone = state.stepDone.map((done, i) => (lab.steps[i] ? done || lab.steps[i].done(snap) : done))
-    if (stepDone.length !== lab.steps.length) {
-      // lab changed size; recompute from scratch
-    }
+    const stepDone = state.stepDone.slice()
+    const next = stepDone.indexOf(false)
+    if (next >= 0 && lab.steps[next].done(snap)) stepDone[next] = true
     const finished = { ...state.finished }
     const allDone = lab.steps.length > 0 && stepDone.every(Boolean)
     if (allDone && !finished[lab.id]) {
@@ -364,15 +377,6 @@ export const useApp = create<AppState>((set, get) => {
     initApp: () => {
       if (get().initialized) return
       const finished = loadFinished()
-      try {
-        const raw = localStorage.getItem(LS_ROM)
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          if (Array.isArray(parsed) && parsed.length === MICRO_ROM_SIZE) board.loadRom(parsed)
-        }
-      } catch {
-        /* ignore */
-      }
       let last = 'lab1'
       try {
         const saved = localStorage.getItem(LS_LAB)
@@ -380,8 +384,10 @@ export const useApp = create<AppState>((set, get) => {
       } catch {
         /* ignore */
       }
-      set({ initialized: true, finished })
+      set({ finished })
       get().selectLab(last)
+      restoreRom()
+      set({ initialized: true, snapshot: board.snapshot() })
     },
 
     selectLab: (id: string) => {
@@ -402,10 +408,7 @@ export const useApp = create<AppState>((set, get) => {
         toast: null,
       })
       executeActions(lab.preset, false)
-      sync(set, get, [], { autoRunning: false })
-      const snap = board.snapshot()
-      const stepDone = lab.steps.map((s) => s.done(snap))
-      set({ stepDone })
+      set({ snapshot: board.snapshot() })
       get().showToast(`已载入 ${lab.num ? `实验${lab.num} · ` : ''}${lab.title}，接线与初始开关已按预设配置`, 'info')
     },
 
@@ -489,7 +492,7 @@ export const useApp = create<AppState>((set, get) => {
         mir: null,
         bus: snap.busLow.value,
         busHigh: snap.busHigh.value,
-        text: '总清：µPC、PC、AR、IR、DR、R0、OUT、CY、ZI 清零（RAM/EEPROM 保持不变）',
+        text: '总清 · µPC、PC、AR、IR、DR、R0–R2、OUT、CY、ZI 清零，保留 RAM 和 EEPROM',
         conflict: false,
       }
       sync(set, get, [entry], { autoRunning: false })
@@ -505,36 +508,41 @@ export const useApp = create<AppState>((set, get) => {
         return
       }
       const entries = executeActions(step.actions)
-      set({ selectedStep: index })
-      sync(set, get, entries)
-      const after = board.snapshot()
-      if (!get().stepDone[index] && step.done(after)) {
-        const stepDone = get().stepDone.slice()
-        stepDone[index] = true
-        set({ stepDone })
-      }
+      sync(set, get, entries, { selectedStep: index, autoRunning: false, toast: null })
+      if (!step.done(get().snapshot)) state.showToast('实测值与本步预期不符，请核对接线和程序。', 'warn')
     },
 
     runAllSteps: () => {
       const state = get()
       const lab = getLab(state.labId)
       if (lab.steps.length === 0) return
-      let entries: TraceEntry[] = []
-      set({ autoRunning: false })
+      set({ autoRunning: false, toast: null, stepDone: lab.steps.map(() => false) })
+      board.reset()
       for (let i = 0; i < lab.steps.length; i++) {
-        const list = executeActions(lab.steps[i].actions)
-        entries = entries.concat(list)
-        sync(set, get, list)
-        set({ selectedStep: i })
+        const step = lab.steps[i]
+        sync(set, get, executeActions(step.actions), { selectedStep: i })
+        if (!step.done(get().snapshot)) {
+          state.showToast(`第 ${i + 1} 步实测值与预期不符，请核对接线和程序。`, 'warn')
+          return
+        }
       }
       get().showToast(`已逐步执行「${lab.title}」全部 ${lab.steps.length} 步`, 'success')
     },
 
     runUntilOutput: () => {
+      const before = get().snapshot
+      if (!before.selMicro || before.progMode !== 'run' || before.runControl !== 'run') {
+        get().showToast('请将 JA6 置于微控，编程开关与运行控制都置于运行', 'warn')
+        return
+      }
       const entries = executeActions([{ type: 'runUntilOutput', max: 400 }])
       sync(set, get, entries, { autoRunning: false })
-      const s = board.snapshot()
-      if (s.selMicro) get().showToast(`已运行 ${entries.length} 个微周期，数码管输出 ${hex(s.outLatch)}H`, 'success')
+      const after = get().snapshot
+      if (after.loadCount > before.loadCount) {
+        get().showToast(`已运行 ${entries.length} 个微周期，数码管输出 ${hex(after.outLatch)}H`, 'success')
+      } else {
+        get().showToast(`运行 ${entries.length} 个微周期后超时，未检测到 OUT 锁存脉冲`, 'warn')
+      }
     },
 
     startContinuous: () => {
@@ -566,10 +574,38 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     loadDefaultRom: () => {
-      board.loadDefaultRom()
-      persistRom()
-      sync(set, get)
+      get().importProgram({ mode: 'legacy', rom: legacyRom, ram: {} })
       get().showToast('已恢复默认控制存储器（ROM 00H–1DH）', 'success')
+    },
+
+    setDecoderMode: mode => {
+      board.setDecoderMode(mode)
+      persistRom()
+      sync(set, get, [], { autoRunning: false })
+    },
+
+    importProgram: image => {
+      validateProgram(image)
+      const romCount = Object.keys(image.rom).length
+      const ramCount = Object.keys(image.ram).length
+      if (romCount) {
+        const merged = board.getRom().map((word, index) => image.rom[index] ?? word)
+        board.loadRom(merged)
+      }
+      if (ramCount) board.loadRam(image.ram)
+      if (image.mode) {
+        board.setDecoderMode(image.mode)
+        board.setMicroMode(true)
+        board.setProgMode('run')
+        board.setRunControl('run')
+        board.setRunMode('single')
+        board.setSwc(1)
+        board.setSwa(1)
+        board.reset()
+      }
+      if (image.mode || romCount) persistRom()
+      sync(set, get, [], { autoRunning: false })
+      get().showToast(`已导入 ROM ${romCount} 字、RAM ${ramCount} 字节`, 'success')
     },
 
     importRom: (words) => {

@@ -1,5 +1,6 @@
 import type { BoardSnapshot, MainSwitch, ProgMode, RunControl, RunMode } from './sim/board'
 import { SAMPLE_WORD, MONITOR_PROGRAM } from './sim/microcode'
+import { COMPLEX_PROGRAM, complexRom, SHIFT_PROGRAM, shiftRom } from './sim/modelPrograms'
 
 export type LabAction =
   | { type: 'reset' }
@@ -22,6 +23,7 @@ export type LabAction =
   | { type: 'ram'; program: Record<number, number> }
   | { type: 'ramClear' }
   | { type: 'romDefault' }
+  | { type: 'dvccRom'; words: Uint32Array }
   | { type: 'rom'; addr: number; word: number }
   | { type: 'runUntilOutput'; max?: number }
 
@@ -82,6 +84,15 @@ const manualPreset = (overrides: Partial<Record<MainSwitch, 0 | 1>> = {}): LabAc
   { type: 'ramClear' },
   { type: 'reset' },
 ]
+
+function modelPreset(words: Uint32Array, program: number[]): LabAction[] {
+  return [
+    ...manualPreset(),
+    { type: 'micro', value: true }, { type: 'ja4', value: true },
+    { type: 'swc', value: 1 }, { type: 'swa', value: 1 },
+    { type: 'dvccRom', words }, { type: 'ram', program },
+  ]
+}
 
 export const LABS: Lab[] = [
   {
@@ -157,7 +168,7 @@ export const LABS: Lab[] = [
     duration: '约 10 分钟',
     goal: '验证进位锁存器 74LS74 的作用，观察 CY 如何回馈到 ALU 的进位输入。',
     theory: [
-      'U32（高四位 74LS181）的 CN4 经反相后送 74LS74（U43）的 D；CLK_CY = T4 · AR_EN，AR 开关为 0 时允许在 T4 锁存进位。',
+      'U32（高四位 74LS181）的 CN4 经反相后送 74LS74（UN5B）的 D；CLK_CY = T4 · AR_EN，AR 开关为 0 时允许在 T4 锁存进位。',
       '进位回馈：CN_ALU = CN · ( /AR_EN + /CY )。所以 AR=0 时，一旦 CY=1，CN 开关将被 CY 屏蔽，进位输入保持有效。',
       '清零 CY 的方法：S=0000、M=0、CN=1 时 ALU 执行 A+1；只要 DR1≠FFH 就不会再产生进位，T4 便把 CY 清 0。',
     ],
@@ -462,7 +473,7 @@ export const LABS: Lab[] = [
     theory: [
       '监控程序：00H IN（KD→R0）；01H 10H / 02H 0AH → ADD [0AH]；03H 20H / 04H 0BH → STA [0BH]；05H 30H / 06H 0BH → OUT [0BH]；07H 40H / 08H 00H → JMP 00H；[0AH]=05H 为自定义加数，[0BH] 存结果。',
       'P(1) 用 IR7–IR4 五路分支：0→IN(09H)，1→ADD(03H)，2→STA(0AH)，3→OUT(0DH)，4→JMP(11H)。P(4) 用 SWC/SWA：00 读内存、01 写内存、11 运行程序。',
-      '整机数据通路全部由真实器件组成：DR1/DR2(U29/U30)→U31/U32(74LS181)→U33(74LS245)→BUS；RAM 为 U52(6264)；指令寄存器 U20；R0 U21；PC 为 U39/U40(74LS161)；输出锁存 U53 驱动数码管。',
+      'DR1/DR2(U29/U30)→U31/U32(74LS181)→U33(74LS245)→BUS。U52 为 6264，U41 为 R0，U38/U39 组成 PC，经 U40 送上总线。',
     ],
     notes: ['启动前请确认：编程开关=运行，运行控制=运行，SWC=SWA=1。', '结果 = KD 输入值 + [0AH]。默认 [0AH]=05H、KD=03H，所以输出 08H。修改 KD 或 RAM[0AH] 可做不同加法。'],
     preset: [
@@ -499,7 +510,7 @@ export const LABS: Lab[] = [
       },
       {
         title: '执行 IN：KD → R0',
-        detail: '单步一次：09H 微指令 B 字段选 SW→BUS，A 字段 LDR0 → U21 锁入 R0。',
+        detail: '单步一次：09H 微指令 B 字段选 SW→BUS，A 字段 LDR0 → U41 锁入 R0。',
         observe: 'R0=03H，µPC 回到 01H 取下一条指令。',
         actions: [pulse],
         done: (s) => s.upc === 0x01 && s.r0 === 0x03,
@@ -538,6 +549,117 @@ export const LABS: Lab[] = [
         observe: '连续运行时，示波器 T1–T4 周期性出现，µPC 在 01H–13H 之间循环；OUT 后数码管保持 08 直到下一次 OUT。',
         actions: [{ type: 'runMode', value: 'continuous' }, { type: 'runControl', value: 'run' }],
         done: (s) => s.runMode === 'continuous',
+      },
+    ],
+  },
+  {
+    id: 'lab8',
+    num: 8,
+    title: '带移位运算的模型机',
+    short: '移位模型机',
+    tag: '整机',
+    duration: '约 10 分钟',
+    goal: '在基本模型机上增加循环左移指令，观察最高位如何回到最低位。按表 3-6 和 74LS299 数据通路重建。',
+    theory: [
+      'JA6 选微控，JA4 接通，SWC、SWA 均为 1。主存从 00H 起依次为 00 50 20 0B 30 0B 40 00，执行 IN、ROL、STA、OUT、JMP。',
+      '采用表 3-6 的 WE 修订版。50H 经 P(1) 选中 0DH，因此把 STA 的写操作移到 19H，07H 转入 19H。新指令经 0DH、1AH、1BH 完成装入、移位和回写。',
+      '再次总清，任意改变 KD，运行至 OUT。比较输入与输出的一位循环左移关系。',
+    ],
+    preset: modelPreset(shiftRom(), SHIFT_PROGRAM),
+    steps: [
+      {
+        title: 'IN 读入 B5H',
+        detail: '置 KD=B5H，总清后发 5 个脉冲。前两拍从控制台进入取指，随后取出并执行 IN。',
+        observe: 'R0=B5H，即 1011 0101。PC=01H。',
+        actions: [{ type: 'kd', value: 0xb5 }, { type: 'reset' }, pulses(5)],
+        done: s => s.ir === 0 && s.r0 === 0xb5 && s.pc === 1 && s.upc === 1,
+      },
+      {
+        title: '取出 50H，将 R0 送入 74LS299',
+        detail: '发 3 个脉冲。P(1) 分派到 0DH，S1S0=11，移位寄存器并行装入总线上的数据。',
+        observe: 'IR=50H，299=B5H，下一微址为 1AH。',
+        actions: [pulses(3)],
+        done: s => s.ir === 0x50 && s.shift === 0xb5 && s.upc === 0x1a,
+      },
+      {
+        title: '循环左移一位',
+        detail: '发 1 个脉冲。S1S0=01、M=0，原 Q7 的 1 经串行输入回到 Q0。',
+        observe: '1011 0101 变为 0110 1011。299=6BH，R0 仍为 B5H。',
+        actions: [pulse],
+        done: s => s.shift === 0x6b && s.r0 === 0xb5 && s.upc === 0x1b,
+      },
+      {
+        title: '回写 R0 并存入 0BH',
+        detail: '先发 1 个脉冲将移位器输出写入 R0，再发 5 个脉冲执行 STA。可在示波器的内存页核对 0BH。',
+        observe: 'R0 和 RAM[0BH] 均为 6BH。',
+        actions: [pulses(6)],
+        done: s => s.r0 === 0x6b && s.ram[0x0b] === 0x6b && s.pc === 4 && s.upc === 1,
+      },
+      {
+        title: 'OUT 显示结果，JMP 返回入口',
+        detail: '发 6 个脉冲读出 0BH 并锁存到数码管，再发 4 个脉冲把 PC 置为 00H。',
+        observe: '数码管显示 6B，下一条指令为 IN。',
+        actions: [pulses(10)],
+        done: s => s.outLatch === 0x6b && s.pc === 0 && s.upc === 1,
+      },
+    ],
+  },
+  {
+    id: 'lab9',
+    num: 9,
+    title: '复杂模型机的设计与实现',
+    short: '复杂模型机',
+    tag: '整机',
+    duration: '约 15 分钟',
+    goal: '用三个工作寄存器做带进位加法、传送和移位，两次执行同一条条件转移。依据公开的实验九 .dvc 示例重建。',
+    theory: [
+      '程序为 44 46 98 81 F5 0C 00 51 60。前七字节取自 DvccSimulationEnvironment 的实验九示例，末尾追加 OUT R1 和停机，便于观察顺序执行的结果。',
+      'IR 的低两位选择目的寄存器，IR3–2 选择源寄存器。ADC 通过 74LS181 做加法并锁存 CY、ZI。RLC 将原 CY 移入最低位，把原最高位送给 CY。',
+      'P(1) 按操作码分派，P(2) 按 IR3–2 选择直接寻址操作。BZC 用 P(3) 测试 CY 或 ZI，任一个为 1 时转入 34H 装入 PC，否则执行 24H 顺序取指。',
+    ],
+    preset: modelPreset(complexRom(), COMPLEX_PROGRAM),
+    steps: [
+      {
+        title: '两次 IN 分别写入 R0、R2',
+        detail: '置 KD=35H，总清后发 5 个脉冲。改为 KD=4EH，再发 3 个脉冲。44H 和 46H 的低两位分别选中 R0、R2。',
+        observe: 'R0=35H，R2=4EH，PC=02H。',
+        actions: [{ type: 'kd', value: 0x35 }, { type: 'reset' }, pulses(5), { type: 'kd', value: 0x4e }, pulses(3)],
+        done: s => s.r0 === 0x35 && s.r2 === 0x4e && s.pc === 2 && s.upc === 1,
+      },
+      {
+        title: 'ADC 相加，MOV 复制到 R1',
+        detail: '发 5 个脉冲执行 98H，将 R2 和 R0 分别送入 DR1、DR2，相加后写回 R0。再发 3 个脉冲执行 81H。',
+        observe: '35H + 4EH = 83H，R0=R1=83H，CY=0。',
+        actions: [pulses(8)],
+        done: s => s.r0 === 0x83 && s.r1 === 0x83 && s.cy === 0 && s.pc === 4 && s.upc === 1,
+      },
+      {
+        title: 'RLC 将最高位移入 CY',
+        detail: '发 5 个脉冲执行 F5H。微地址 1FH、39H、3AH 依次装载 299、带进位左移、回写 R1。',
+        observe: '83H 的最高位为 1，最低位补入原 CY 的 0，得到 R1=06H、CY=1。',
+        actions: [pulses(5)],
+        done: s => s.shift === 6 && s.r1 === 6 && s.cy === 1 && s.pc === 5 && s.upc === 1,
+      },
+      {
+        title: 'BZC 条件成立，转回 00H',
+        detail: '发 7 个脉冲。0CH 的低四位使 P(2) 转入 23H，P(3) 检测到 CY=1，执行 34H，将第二字节 00H 装入 PC。',
+        observe: 'PC=00H，CY=1，第一轮的进位将参与下一次 ADC。',
+        actions: [pulses(7)],
+        done: s => s.lastExecAddr === 0x34 && s.pc === 0 && s.upc === 1 && s.cy === 1,
+      },
+      {
+        title: '改变输入，验证 BZC 顺序执行',
+        detail: '置 KD=02H，连续发 26 个脉冲。两次 IN 都读 02H，ADC 加上上一轮的进位得到 05H，左移后为 0AH。',
+        observe: 'CY=ZI=0，转移测试进入 24H，PC=07H。',
+        actions: [{ type: 'kd', value: 2 }, pulses(26)],
+        done: s => s.lastExecAddr === 0x24 && s.r0 === 5 && s.r1 === 0x0a && s.pc === 7 && !s.cy && !s.zi,
+      },
+      {
+        title: '输出 R1，观察停机微地址',
+        detail: '发 3 个脉冲执行 OUT R1，再发 3 个脉冲执行 60H。此时微程序在 16H 自循环，继续单步也会停在该地址。',
+        observe: '数码管显示 0A，PC=09H，μPC=16H。',
+        actions: [pulses(6)],
+        done: s => s.outLatch === 0x0a && s.pc === 9 && s.upc === 0x16 && s.lastExecAddr === 0x16,
       },
     ],
   },
