@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Board } from './board'
-import { SAMPLE_WORD, decodeMicro, encodeMicro, microToHex, MONITOR_PROGRAM } from './microcode'
+import { SAMPLE_WORD, decodeMicro, dvccRom, encodeMicro, micro, microToHex, MONITOR_PROGRAM } from './microcode'
 
 function setupManual(): Board {
   const b = new Board()
@@ -21,6 +21,16 @@ function setupMicro(): Board {
   b.setRunControl('run')
   b.setJa4(false)
   b.setCarryHigh(false)
+  b.reset()
+  return b
+}
+
+function setupDvcc(rom: ArrayLike<number> = dvccRom(true)): Board {
+  const b = setupMicro()
+  b.setDecoderMode('dvcc')
+  b.loadRom(rom)
+  b.setSwc(1)
+  b.setSwa(1)
   b.reset()
   return b
 }
@@ -343,5 +353,137 @@ describe('实验七：基本模型机监控程序', () => {
     expect(s.r0).toBe(0x09)
     expect(s.ram[0x0b]).toBe(0x09)
     expect(s.outLatch).toBe(0x09)
+  })
+})
+
+describe('指导书表 6.2 译码', () => {
+  it('preserves the original STA word and changes only its WE bit in the corrected image', () => {
+    const rom = dvccRom(false)
+    expect(rom.filter(Boolean)).toHaveLength(25)
+    expect(rom[0x0d]).toBe(0x048201)
+    const b = setupDvcc(rom)
+    b.loadRam(MONITOR_PROGRAM)
+    b.setKd(3)
+    b.runUntilOutput(30)
+    expect(b.snapshot()).toMatchObject({ r0: 8, outLatch: 0, loadCount: 1 })
+    expect(b.readRam(0x0b)).toBe(0)
+    rom[0x0d] |= 1 << 17
+    expect(rom).toEqual(dvccRom(true))
+  })
+
+  it('executes the monitor without bus contention and distinguishes OUT from LDAD', () => {
+    const b = setupDvcc()
+    b.loadRam({ ...MONITOR_PROGRAM, 0x0a: 1 })
+    b.setKd(3)
+    const outputSteps = []
+    for (let i = 0; i < 27; i++) {
+      const result = b.pulse()
+      if (result.load) outputSteps.push(result.executedAddr)
+      expect(b.snapshot().drivers.conflict).toBe(false)
+    }
+    expect(outputSteps).toEqual([0x15])
+    expect(b.readRam(0x0b)).toBe(4)
+    expect(b.snapshot()).toMatchObject({
+      microMode: 'dvcc', lastExecAddr: 0x16, upc: 1, pc: 0, outLatch: 4, loadCount: 1,
+    })
+    b.loadDefaultRom()
+    expect(b.snapshot()).toMatchObject({ microMode: 'legacy', selMicro: true })
+  })
+
+  it('dispatches both console loops from P(4) and keeps the RAM and LED strobes separate', () => {
+    const b = setupDvcc()
+    b.setSwc(0)
+    b.setKd(0x37)
+    expect(b.runCycles(4).map(r => r.executedAddr)).toEqual([0, 0x11, 0x14, 0x18])
+    expect(b.readRam(0)).toBe(0x37)
+    expect(b.snapshot()).toMatchObject({ pc: 1, upc: 0x11, loadCount: 0, drivers: { ram: false, alu: true } })
+    b.reset()
+    b.setSwa(0)
+    expect(b.runUntilOutput(4).map(r => r.executedAddr)).toEqual([0, 0x10, 0x12, 0x17])
+    expect(b.snapshot()).toMatchObject({ upc: 0x10, outLatch: 0x37, loadCount: 1 })
+  })
+
+  it('isolates the datapath when reading PC, register, input and output words from EEPROM', () => {
+    const b = setupDvcc()
+    b.setProgMode('read')
+    for (const addr of [1, 5, 8, 0x15]) {
+      b.setUa(addr)
+      expect(b.pulse().load).toBe(false)
+      expect(b.snapshot()).toMatchObject({ mir: b.readRom(addr), upc: 0, pc: 0, drivers: { count: 0 } })
+    }
+  })
+})
+
+describe('指导书寄存器堆、移位和条件转移', () => {
+  it('selects RS, RD and RI independently and rotates through the previous CY on T4', () => {
+    const b = setupDvcc([
+      micro({ a: 4, b: 0, ua: 1 }),           // KD → IR
+      micro({ a: 1, b: 0, ua: 2 }),           // KD → R2
+      micro({ sel: 3, a: 3, b: 3, ua: 3 }),   // RI → DR2
+      micro({ a: 4, b: 0, ua: 4 }),           // KD → IR
+      micro({ sel: 3, a: 1, b: 1, ua: 5 }),   // RS → RD
+      micro({ sel: 3, a: 2, b: 2, ua: 6 }),   // RD → DR1
+      micro({ sel: 3, s: 3, b: 2, ua: 7 }),   // RD → 299
+      micro({ sel: 3, s: 1, m: 1, b: 4, ua: 8 }),
+      micro({ sel: 3, b: 4, a: 1, ua: 9 }),   // 299 → RD
+      micro({ sel: 3, s: 2, m: 1, b: 4, ua: 10 }),
+      micro({ sel: 3, s: 1, b: 4, ua: 11 }),
+      micro({ sel: 3, s: 2, b: 4, ua: 0 }),
+    ])
+    b.setKd(0x02)
+    b.pulse()
+    b.setKd(0x81)
+    b.runCycles(2)
+    expect(b.snapshot()).toMatchObject({ dr2: 0x81, r2: 0x81, drivers: { r2: true, count: 1 } })
+    b.setKd(0x09) // RS=R2, RD=R1
+    b.runCycles(4)
+    expect(b.snapshot()).toMatchObject({ dr1: 0x81, r1: 0x81, shift: 0x81, drivers: { r1: true, count: 1 } })
+    b.runCycles(2)
+    expect(b.snapshot()).toMatchObject({ r1: 2, shift: 2, cy: 1, drivers: { shift: true, count: 1 } })
+    b.pulse()
+    expect(b.snapshot()).toMatchObject({ shift: 0x81, cy: 0 })
+    b.pulse()
+    expect(b.snapshot()).toMatchObject({ shift: 3, cy: 0 })
+    b.pulse()
+    expect(b.snapshot()).toMatchObject({ shift: 0x81, cy: 0 })
+    b.reset()
+    expect(b.snapshot()).toMatchObject({ r0: 0, r1: 0, r2: 0, shift: 0 })
+  })
+
+  it('leaves the fourth decoder output unwired for reads and writes', () => {
+    const b = setupDvcc([
+      micro({ a: 4, b: 0, ua: 1 }),
+      micro({ a: 1, b: 0, ua: 2 }),
+      micro({ sel: 3, b: 1, ua: 3 }),
+      micro({ sel: 3, b: 2, ua: 0 }),
+    ])
+    b.setKd(0x0f)
+    b.runCycles(3)
+    expect(b.snapshot()).toMatchObject({ r0: 0, r1: 0, r2: 0, drivers: { count: 0 } })
+    b.pulse()
+    expect(b.snapshot().drivers.count).toBe(0)
+  })
+
+  it.each([
+    { x: 0x13, y: 0x22, cy: 0, zi: 0, upc: 0x24 },
+    { x: 0xfe, y: 0x03, cy: 1, zi: 0, upc: 0x34 },
+    { x: 0x00, y: 0x00, cy: 0, zi: 1, upc: 0x34 },
+  ])('dispatches P(2) from the freshly latched IR and P(3) from CY=$cy ZI=$zi', ({ x, y, cy, zi, upc }) => {
+    const b = setupDvcc([
+      micro({ a: 4, b: 0, c: 2, ua: 4 }),   // KD → IR, P(2)
+      0, 0, 0, 0, 0, 0,
+      micro({ a: 2, b: 0, ua: 8 }),
+      micro({ a: 3, b: 0, ua: 9 }),
+      micro({ sel: 3, a: 1, b: 5, s: 9, c: 5, ua: 10 }),
+      micro({ sel: 3, b: 0, c: 3, ua: 0x24 }),
+    ])
+    b.setKd(0x0c)
+    b.pulse()
+    expect(b.snapshot().upc).toBe(7)
+    b.setKd(x)
+    b.pulse()
+    b.setKd(y)
+    b.runCycles(3)
+    expect(b.snapshot()).toMatchObject({ r0: (x + y) & 0xff, cy, zi, upc })
   })
 })

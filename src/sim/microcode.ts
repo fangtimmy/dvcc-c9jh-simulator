@@ -11,6 +11,8 @@
  * 24 位，因此这里按 9+3+3+3+6 = 24 的布局实现，并在界面中完整展示译码。
  */
 
+export type MicroMode = 'legacy' | 'dvcc'
+
 export const A_FIELD = {
   NONE: 0,
   LDR0: 1,
@@ -83,7 +85,52 @@ export const ALU_A_LABELS: Record<number, string> = {
   3: 'R2',
 }
 
+/** 同系列指导书表 6.1。B1/B0 直接选外设，与 3 位 B 字段的内部总线源独立。 */
+export const DVCC_IO_LABELS: Record<number, string> = {
+  0: 'KD 输入',
+  1: 'RAM',
+  2: 'LED 输出',
+  3: '—',
+}
+
+export const DVCC_A_LABELS: Record<number, string> = {
+  ...A_LABELS,
+  1: 'LDRi',
+  5: 'LDAD（PC 置数）',
+}
+
+export const DVCC_B_LABELS: Record<number, string> = {
+  ...B_LABELS,
+  0: '—',
+  1: 'RS→BUS',
+  2: 'RD→BUS',
+  3: 'RI（R2）→BUS',
+  7: '—',
+}
+
+export const DVCC_C_LABELS: Record<number, string> = {
+  ...C_LABELS,
+  2: 'P(2) IR3–2',
+  3: 'P(3) CY 或 ZI',
+  5: 'AR（锁存 CY、ZI）',
+  6: 'LDPC',
+  7: '—',
+}
+
 export const MICRO_ROM_SIZE = 64
+
+/** C8JH 表 6.2，按位号 24→1 排列。原表 0DH 的 STA 未置 WE。 */
+export function dvccRom(corrected: boolean): Uint32Array {
+  const rom = new Uint32Array(MICRO_ROM_SIZE)
+  rom.set([
+    0x058110, 0x05ed82, 0x04c048, 0x04e004, 0x04b005, 0x05a206, 0x959a01, 0x04e00d,
+    0x041001, 0x05ed83, 0x05ed87, 0x05ed8e, 0x05ed96, 0x048201, 0x04e00f, 0x04a015,
+    0x05ed92, 0x05ed94, 0x04a017, 0x058001, 0x042018, 0x070a01, 0x04d181, 0x070a10,
+    0x068a11,
+  ])
+  if (corrected) rom[0x0d] |= 1 << 17
+  return rom
+}
 
 export interface MicroFields {
   s3: number

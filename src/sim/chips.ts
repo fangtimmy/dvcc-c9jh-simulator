@@ -68,6 +68,56 @@ export function create74LS273(sim: Simulator, opts: OctalLatchOptions): Device {
   return device
 }
 
+/** 74LS374 stores D on CLK↑ independently of its active-low bus enable. */
+export function create74LS374(
+  sim: Simulator,
+  opts: {
+    ref: string
+    d: number[]
+    q: number[]
+    clk: number
+    oeN: number
+    stored: number[]
+    resetN: number
+    note?: string
+  },
+): Device {
+  const { ref, d, q, clk, oeN, stored, resetN } = opts
+  const key = sim.driverBlock(8)
+  let prevClk: Level = L0
+  const pins = pinMap([
+    ...d.map((n, i) => [`D${i}`, n] as [string, number]),
+    ['CLK', clk],
+    ['/OE', oeN],
+    ...q.map((n, i) => [`Q${i}`, n] as [string, number]),
+  ])
+  const device = sim.addDevice({
+    name: `${ref} 74LS374`,
+    ref,
+    kind: '74LS374',
+    delay: 10,
+    note: opts.note,
+    eval: (s) => {
+      const clock = s.level(clk)
+      const clear = s.level(resetN) === L0
+      if (clear || (prevClk === L0 && clock === L1)) {
+        for (let i = 0; i < 8; i++) s.drive(stored[i], key + i, clear ? L0 : s.level(d[i]))
+      }
+      prevClk = clock
+      const oe = s.level(oeN)
+      for (let i = 0; i < 8; i++) {
+        const output = oe === L1 ? LZ : oe === L0 ? s.level(stored[i]) : LX
+        s.drive(q[i], key + i, output)
+      }
+    },
+  })
+  sim.pins(device, pins, ['CLK', '/OE'])
+  // Board.reset initializes the simulation, including the hidden storage taps.
+  // A physical 374 only exposes D, CLK, /OE and the tri-state outputs.
+  sim.listen(device, [resetN])
+  return device
+}
+
 /* ------------------------------------------------------------------ */
 /* 74LS74 — dual D flip-flop (one unit)                                */
 /* ------------------------------------------------------------------ */

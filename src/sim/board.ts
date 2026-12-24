@@ -1,10 +1,8 @@
 import {
   Simulator,
-  type Device,
   type Level,
   L0,
   L1,
-  LZ,
   LX,
   WEAK,
   STRONG,
@@ -18,6 +16,7 @@ import {
   create74LS181,
   create74LS245,
   create74LS273,
+  create74LS374,
   create74LS299,
   create74LS161,
   create74LS74,
@@ -29,6 +28,7 @@ import {
 } from './chips'
 import {
   MICRO_ROM_SIZE,
+  type MicroMode,
   decodeMicro,
   defaultRom,
   p1Target,
@@ -70,6 +70,8 @@ export interface BusDriverState {
   ram: boolean
   pc: boolean
   r0: boolean
+  r1: boolean
+  r2: boolean
   count: number
   conflict: boolean
 }
@@ -87,6 +89,7 @@ export interface BoardSnapshot {
   runMode: RunMode
   runControl: RunControl
   selMicro: boolean
+  microMode: MicroMode
   ja4: boolean
   carryHigh: boolean
 
@@ -99,6 +102,8 @@ export interface BoardSnapshot {
   pc: number
   ir: number
   r0: number
+  r1: number
+  r2: number
   outLatch: number
   cy: 0 | 1
   zi: 0 | 1
@@ -139,24 +144,7 @@ function makeArr(sim: Simulator, prefix: string, count: number): number[] {
   return Array.from({ length: count }, (_, i) => sim.addNet(`${prefix}${i}`))
 }
 
-type EffectiveKey =
-  | 'LDDR1'
-  | 'LDDR2'
-  | 'LDDR3'
-  | 'LDDR4'
-  | 'LDR0'
-  | 'LDAR'
-  | 'LDIR'
-  | 'LOAD'
-  | 'PCINC'
-  | 'PCLOAD'
-  | 'ALUB_OE_N'
-  | 'SWB_OE_N'
-  | 'SR_OE_N'
-  | 'WE'
-  | 'CE'
-  | 'AR_EN'
-  | 'CN_SIG'
+type EffectiveKey = (typeof EFFECTIVE_KEYS)[number]
 
 interface NetBag {
   GND: number
@@ -174,6 +162,7 @@ interface NetBag {
   SWC: number
   SWA: number
   CFG_MICRO: number
+  CFG_DVCC: number
   CFG_JA4: number
   CFG_CARRYHIGH: number
   CFG_PROGRUN: number
@@ -198,8 +187,8 @@ interface NetBag {
   AR: Arr8
   IR: Arr8
   R0: Arr8
-  R1: number[]
-  R2: number[]
+  R1: Arr8
+  R2: Arr8
   PC: Arr8
   OUT: Arr8
   SRQ: Arr8
@@ -222,6 +211,8 @@ interface NetBag {
   CLK_DR3: number
   CLK_DR4: number
   CLK_LDR0: number
+  CLK_LDR1: number
+  CLK_LDR2: number
   CLK_LDAR: number
   CLK_IR: number
   CLK_LOAD: number
@@ -242,18 +233,21 @@ interface NetBag {
   RCO_HIGH: number
   PC_BUF_OE_N: number
   R0_BUF_OE_N: number
+  R1_BUF_OE_N: number
+  R2_BUF_OE_N: number
   SR_S0: number
   SR_S1: number
   SR_DS0: number
   SR_DS7: number
+  SR_CY_EN: number
+  SR_CY_D: number
 }
 
-const EFFECTIVE_KEYS: EffectiveKey[] = [
+const MUX_KEYS = [
   'LDDR1',
   'LDDR2',
   'LDDR3',
   'LDDR4',
-  'LDR0',
   'LDAR',
   'LDIR',
   'LOAD',
@@ -266,7 +260,9 @@ const EFFECTIVE_KEYS: EffectiveKey[] = [
   'CE',
   'AR_EN',
   'CN_SIG',
-]
+] as const
+
+const EFFECTIVE_KEYS = [...MUX_KEYS, 'LDR0', 'LDR1', 'LDR2'] as const
 
 export const DEFAULT_MAIN: Record<MainSwitch, 0 | 1> = {
   LDPC: 0,
@@ -300,6 +296,7 @@ export class Board {
   private runMode: RunMode = 'single'
   private runControl: RunControl = 'run'
   private selMicro = false
+  private microMode: MicroMode = 'legacy'
   private ja4 = false
   private carryHigh = false
   private lastExecAddr: number | null = null
@@ -363,6 +360,7 @@ export class Board {
       SWC: net('SWC'),
       SWA: net('SWA'),
       CFG_MICRO: net('CFG_MICRO'),
+      CFG_DVCC: net('CFG_DVCC'),
       CFG_JA4: net('CFG_JA4'),
       CFG_CARRYHIGH: net('CFG_CARRYHIGH'),
       CFG_PROGRUN: net('CFG_PROGRUN'),
@@ -411,6 +409,8 @@ export class Board {
       CLK_DR3: net('CLK_DR3'),
       CLK_DR4: net('CLK_DR4'),
       CLK_LDR0: net('CLK_LDR0'),
+      CLK_LDR1: net('CLK_LDR1'),
+      CLK_LDR2: net('CLK_LDR2'),
       CLK_LDAR: net('CLK_LDAR'),
       CLK_IR: net('CLK_IR'),
       CLK_LOAD: net('CLK_LOAD'),
@@ -431,10 +431,14 @@ export class Board {
       RCO_HIGH: net('RCO_HIGH'),
       PC_BUF_OE_N: net('PC_BUF_OE_N'),
       R0_BUF_OE_N: net('R0_BUF_OE_N'),
+      R1_BUF_OE_N: net('R1_BUF_OE_N'),
+      R2_BUF_OE_N: net('R2_BUF_OE_N'),
       SR_S0: net('SR_S0'),
       SR_S1: net('SR_S1'),
       SR_DS0: net('SR_DS0'),
       SR_DS7: net('SR_DS7'),
+      SR_CY_EN: net('SR_CY_EN'),
+      SR_CY_D: net('SR_CY_D'),
     }
   }
 
@@ -458,6 +462,7 @@ export class Board {
     this.cfgKeys = {}
     for (const key of [
       'MICRO',
+      'DVCC',
       'JA4',
       'CARRYHIGH',
       'PROGRUN',
@@ -473,12 +478,11 @@ export class Board {
     this.timingKeys = [sim.driverKey(), sim.driverKey(), sim.driverKey(), sim.driverKey()]
     n.T.forEach((t, i) => sim.drive(t, this.timingKeys[i], L0))
 
-    // Resistor packs RP1/RP2: weak pull-downs on both data buses and unused R1/R2 outputs.
+    // Resistor packs RP1/RP2: weak pull-downs on both data buses.
     this.pullKeyLow = sim.driverKey()
     this.pullKeyHigh = sim.driverKey()
     n.BUS.forEach((b) => sim.drive(b, this.pullKeyLow, L0, WEAK))
     n.HBUS.forEach((b) => sim.drive(b, this.pullKeyHigh, L0, WEAK))
-    for (const r of [n.R1, n.R2]) for (const bit of r) sim.drive(bit, this.pullKeyLow, L0, WEAK)
   }
 
   /* ---------------------------------------------------------------- */
@@ -598,9 +602,23 @@ export class Board {
       note: '地址寄存器 AR（手动实验用 T3 上升沿锁存，微程序用 T4）',
     })
 
-    // Instruction register U20, working register R0 U21, output latch U53.
+    // Instruction register, register file U41–U43 and output latch.
     create74LS273(sim, { ref: 'U20', d: n.BUS, q: n.IR, clk: n.CLK_IR, clrN: n.CLR_N, note: '指令寄存器 IR' })
-    create74LS273(sim, { ref: 'U21', d: n.BUS, q: n.R0, clk: n.CLK_LDR0, clrN: n.CLR_N, note: '工作寄存器 R0' })
+    const registers = [
+      { stored: n.R0, clk: n.CLK_LDR0, oeN: n.R0_BUF_OE_N },
+      { stored: n.R1, clk: n.CLK_LDR1, oeN: n.R1_BUF_OE_N },
+      { stored: n.R2, clk: n.CLK_LDR2, oeN: n.R2_BUF_OE_N },
+    ]
+    registers.forEach((register, i) => {
+      create74LS374(sim, {
+        ...register,
+        ref: `U${41 + i}`,
+        d: n.BUS,
+        q: n.BUS,
+        resetN: n.CLR_N,
+        note: `工作寄存器 R${i}（LDR${i} 上升沿装入，R${i}B 低有效三态输出）`,
+      })
+    })
     create74LS273(sim, {
       ref: 'U53',
       d: n.BUS,
@@ -609,18 +627,10 @@ export class Board {
       clrN: n.CLR_N,
       note: '输出锁存器（LOAD 有效时锁存总线数据并驱动两位数码管）',
     })
-    create74LS245(sim, {
-      ref: 'U61',
-      a: n.R0,
-      b: n.BUS,
-      dir: VCC,
-      oeN: n.R0_BUF_OE_N,
-      note: 'R0 输出三态门（微指令 B 字段 R0→BUS）',
-    })
 
-    // PC: two 74LS161 counters (low nibble U39, high nibble U40) + bus driver U60.
+    // PC: two 74LS161 counters plus the U40 bus transceiver.
     create74LS161(sim, {
-      ref: 'U39',
+      ref: 'U38',
       clk: n.T[3],
       clrN: n.CLR_N,
       loadN: n.PC_LD_N,
@@ -632,7 +642,7 @@ export class Board {
       note: '程序计数器 PC 低 4 位',
     })
     create74LS161(sim, {
-      ref: 'U40',
+      ref: 'U39',
       clk: n.T[3],
       clrN: n.CLR_N,
       loadN: n.PC_LD_N,
@@ -644,7 +654,7 @@ export class Board {
       note: '程序计数器 PC 高 4 位',
     })
     create74LS245(sim, {
-      ref: 'U60',
+      ref: 'U40',
       a: n.PC,
       b: n.BUS,
       dir: VCC,
@@ -654,20 +664,20 @@ export class Board {
 
     // Carry and zero flip-flops.
     create74LS74(sim, {
-      ref: 'U43',
+      ref: 'UN5B',
       d: n.CY_D,
       q: n.CY_Q,
       clk: n.CLK_CY,
       clrN: n.CLR_N,
-      note: '进位标志锁存器 CY（AR=0 时在 T4 锁存 ALU CN4）',
+      note: '进位标志 CY（T4 锁存 ALU 进位或 299 移出位）',
     })
     create74LS74(sim, {
-      ref: 'U44',
+      ref: 'UN5A',
       d: n.ZI_D,
       q: n.ZI_Q,
       clk: n.CLK_ZI,
       clrN: n.CLR_N,
-      note: '零标志锁存器 ZI（与 CY 同一时钟）',
+      note: '零标志 ZI（AR 有效时在 T4 锁存判零结果）',
     })
   }
 
@@ -726,28 +736,83 @@ export class Board {
       kind: 'GAL16V8',
       inputs: [n.MIR[12], n.MIR[13], n.MIR[14]],
       outputs: n.A_DEC,
-      note: 'A 字段译码：000—，001 LDR0，010 LDDR1，011 LDDR2，100 LDIR，101 LOAD，110 LDAR',
+      note: 'A 字段：001 LDRi，010 LDDR1，011 LDDR2，100 LDIR，101 LDAD，110 LDAR。重建版 001/101 选 R0/输出锁存器。',
     })
     createDecoder(sim, {
       ref: 'U26',
       kind: 'GAL16V8',
       inputs: [n.MIR[9], n.MIR[10], n.MIR[11]],
       outputs: n.B_DEC,
-      note: 'B 字段译码（总线源）：000 RAM，001 R0，010 R1，011 R2，100 299，101 ALU，110 PC，111 SW',
+      note: 'B 字段：001 RS，010 RD，011 RI，100 299，101 ALU，110 PC。重建版 000/001/111 选 RAM/R0/KD。',
     })
     createDecoder(sim, {
       ref: 'U27',
       kind: 'GAL16V8',
       inputs: [n.MIR[6], n.MIR[7], n.MIR[8]],
       outputs: n.C_DEC,
-      note: 'C 字段译码：001 P(1)，010 P(2)，011 P(3)，100 P(4)，101 AR，110 PC+1，111 PC←BUS',
+      note: 'C 字段：001–100 P(1)–P(4)，101 AR，110 LDPC。重建版 110/111 选 PC+1/PC←BUS。',
     })
 
-    // Microprogram sequencer: next µPC = branch? fixed target : UA5..0.
+    // Two 74LS155 sections decode the register pairs in IR. The fourth
+    // output is unwired, so register number 3 neither loads nor drives.
+    {
+      const key = sim.driverKey()
+      const loads = [n.E.LDR0, n.E.LDR1, n.E.LDR2]
+      const enables = [n.R0_BUF_OE_N, n.R1_BUF_OE_N, n.R2_BUF_OE_N]
+      const inputs = {
+        MICRO: n.CFG_MICRO,
+        PROGRUN: n.CFG_PROGRUN,
+        DVCC: n.CFG_DVCC,
+        LDRI: n.A_DEC[1],
+        RS: n.B_DEC[1],
+        RD: n.B_DEC[2],
+        RI: n.B_DEC[3],
+        IR0: n.IR[0], IR1: n.IR[1], IR2: n.IR[2], IR3: n.IR[3],
+      }
+      const dev = sim.addDevice({
+        name: 'UN1/UN2 74LS155 工作寄存器译码',
+        ref: 'UN1',
+        kind: '74LS155',
+        delay: 14,
+        note: 'IR3–2 选源寄存器 RS，IR1–0 选目的寄存器 RD 和写入端 LDRi，RI 固定选 R2。',
+        eval: (s) => {
+          const active = andGate(s.level(n.CFG_MICRO), s.level(n.CFG_PROGRUN))
+          const dvcc = s.level(n.CFG_DVCC) === L1
+          const match = (offset: number, index: number) => {
+            const lo = s.level(n.IR[offset])
+            const hi = s.level(n.IR[offset + 1])
+            return andGate(index & 1 ? lo : inv(lo), index & 2 ? hi : inv(hi))
+          }
+          for (let i = 0; i < 3; i++) {
+            const r0 = i === 0 ? L1 : L0
+            const rd = dvcc ? match(0, i) : r0
+            const rs = dvcc ? match(2, i) : r0
+            const read = orGate(
+              andGate(s.level(n.B_DEC[1]), rs),
+              dvcc ? andGate(s.level(n.B_DEC[2]), rd) : L0,
+              dvcc && i === 2 ? s.level(n.B_DEC[3]) : L0,
+            )
+            s.drive(loads[i], key, andGate(active, s.level(n.A_DEC[1]), rd))
+            s.drive(enables[i], key, inv(andGate(active, read)))
+          }
+        },
+      })
+      sim.pins(dev, {
+        ...inputs,
+        LDR0: loads[0], LDR1: loads[1], LDR2: loads[2],
+        R0B: enables[0], R1B: enables[1], R2B: enables[2],
+      }, Object.keys(inputs))
+    }
+
+    // In the manual's circuit the conditional preset lines can set bits
+    // of the next address, preserving the ROM-selected dispatch page.
     {
       const key = sim.driverKey()
       const pins = {
+        DVCC: n.CFG_DVCC,
         C1: n.C_DEC[1],
+        C2: n.C_DEC[2],
+        C3: n.C_DEC[3],
         C4: n.C_DEC[4],
         UA0: n.MIR[0],
         UA1: n.MIR[1],
@@ -755,12 +820,16 @@ export class Board {
         UA3: n.MIR[3],
         UA4: n.MIR[4],
         UA5: n.MIR[5],
+        IR2: n.IR[2],
+        IR3: n.IR[3],
         IR4: n.IR[4],
         IR5: n.IR[5],
         IR6: n.IR[6],
         IR7: n.IR[7],
         SWC: n.SWC,
         SWA: n.SWA,
+        CY: n.CY_Q,
+        ZI: n.ZI_Q,
         NEXT0: n.NEXT_UPC[0],
         NEXT1: n.NEXT_UPC[1],
         NEXT2: n.NEXT_UPC[2],
@@ -773,10 +842,26 @@ export class Board {
         ref: 'U30G',
         kind: 'GAL16V8',
         delay: 16,
-        note: '微程序转移逻辑：P(1) 按 IR7–4 五路分支，P(4) 按 SWC/SWA 三路分支，其余直送 UA5–0',
+        note: 'P(1) IR7–4、P(2) IR3–2、P(3) CY 或 ZI、P(4) SWC/SWA 强置 UA。重建版 P(1)、P(4) 选固定入口。',
         eval: (s) => {
           const c1 = s.level(n.C_DEC[1])
           const c4 = s.level(n.C_DEC[4])
+          if (s.level(n.CFG_DVCC) === L1) {
+            const c2 = s.level(n.C_DEC[2])
+            const c3 = s.level(n.C_DEC[3])
+            const branch = orGate(s.level(n.CY_Q), s.level(n.ZI_Q))
+            for (let i = 0; i < 6; i++) {
+              const next = orGate(
+                s.level(n.MIR[i]),
+                i < 4 ? andGate(c1, s.level(n.IR[i + 4])) : L0,
+                i < 2 ? andGate(c2, s.level(n.IR[i + 2])) : L0,
+                i === 4 ? andGate(c3, branch) : L0,
+                i < 2 ? andGate(c4, s.level(i === 0 ? n.SWA : n.SWC)) : L0,
+              )
+              s.drive(n.NEXT_UPC[i], key, next)
+            }
+            return
+          }
           if (c1 === L1) {
             const irBits = [n.IR[4], n.IR[5], n.IR[6], n.IR[7]].map((x) => s.level(x))
             if (irBits.every((l) => l === L0 || l === L1)) {
@@ -796,7 +881,7 @@ export class Board {
           }
         },
       })
-      sim.pins(dev, pins, ['C1', 'C4', 'UA0', 'UA1', 'UA2', 'UA3', 'UA4', 'UA5', 'IR4', 'IR5', 'IR6', 'IR7', 'SWC', 'SWA'])
+      sim.pins(dev, pins, Object.keys(pins).filter((name) => !name.startsWith('NEXT')))
     }
 
     // ROM address mux: in run mode µPC drives EEPROM A0–A5, in read/write UA switches do.
@@ -822,15 +907,25 @@ export class Board {
       sim.pins(dev, pins, ['SEL', ...n.UPC.map((_, i) => `A_UPC${i}`), ...n.UA.map((_, i) => `A_UA${i}`)])
     }
 
-    // Shift register mode glue: maps (S1=UA3, S0=UA2, M=UA1) + Q feedback into 74LS299 pins.
+    // The shared S1/S0 and M wires select the 299's mode and feedback path.
     {
       const key = sim.driverKey()
       const pins = {
         S1: n.UA[3],
         S0: n.UA[2],
         M: n.UA[1],
+        MICRO: n.CFG_MICRO,
+        DVCC: n.CFG_DVCC,
+        PROGRUN: n.CFG_PROGRUN,
+        MS1: n.MIR[21],
+        MS0: n.MIR[20],
+        MM: n.MIR[19],
+        B4: n.B_DEC[4],
+        CY: n.CY_Q,
         Q0: n.SRQ[0],
         Q7: n.SRQ[7],
+        CY_EN: n.SR_CY_EN,
+        CY_D: n.SR_CY_D,
         CORE_S0: n.SR_S0,
         CORE_S1: n.SR_S1,
         DS0: n.SR_DS0,
@@ -841,42 +936,56 @@ export class Board {
         ref: 'U36',
         kind: '74LS32',
         delay: 12,
-        note: '移位控制门：S1S0=11 置数；S1S0=01 移位（M=0 左移、M=1 右移）；S1S0=10 循环移位；S1S0=00 保持',
+        note: '指导书微控：11 并行置数，01 左循环，10 右循环，M=1 经 CY。手控：01 移位，10 循环，M 选方向。',
         eval: (s) => {
-          const s1 = s.level(n.UA[3]) === L1
-          const s0 = s.level(n.UA[2]) === L1
-          const m = s.level(n.UA[1]) === L1
+          const micro = s.level(n.CFG_MICRO) === L1
+          const dvcc = micro && s.level(n.CFG_DVCC) === L1
+          const active = !micro || s.level(n.CFG_PROGRUN) === L1
+          const s1 = active && s.level(dvcc ? n.MIR[21] : n.UA[3]) === L1
+          const s0 = active && s.level(dvcc ? n.MIR[20] : n.UA[2]) === L1
+          const m = s.level(dvcc ? n.MIR[19] : n.UA[1]) === L1
           let coreS1: Level = L0
           let coreS0: Level = L0
           let ds0: Level = L0
           let ds7: Level = L0
+          let carryEnable: Level = L0
+          let outgoing: Level = L0
           if (s1 && s0) {
             coreS1 = L1
             coreS0 = L1
-          } else if (!s1 && s0) {
-            coreS1 = m ? L1 : L0
-            coreS0 = m ? L0 : L1 // 10 = 右移（Q0 方向），01 = 左移（Q7 方向）
-          } else if (s1 && !s0) {
+          } else if (dvcc && (s1 || s0) && s.level(n.B_DEC[4]) === L1) {
+            coreS1 = s1 ? L1 : L0
+            coreS0 = s0 ? L1 : L0
+            outgoing = s.level(s0 ? n.SRQ[7] : n.SRQ[0])
+            carryEnable = m ? L1 : L0
+            const incoming = m ? s.level(n.CY_Q) : outgoing
+            if (s0) ds0 = incoming
+            else ds7 = incoming
+          } else if (!dvcc && (s1 || s0)) {
             coreS1 = m ? L1 : L0
             coreS0 = m ? L0 : L1
-            if (m) ds7 = s.level(n.SRQ[0])
-            else ds0 = s.level(n.SRQ[7])
+            if (s1 && m) ds7 = s.level(n.SRQ[0])
+            if (s1 && !m) ds0 = s.level(n.SRQ[7])
           }
+          s.drive(n.SR_CY_EN, key, carryEnable)
+          s.drive(n.SR_CY_D, key, outgoing)
           s.drive(n.SR_S1, key, coreS1)
           s.drive(n.SR_S0, key, coreS0)
           s.drive(n.SR_DS0, key, ds0)
           s.drive(n.SR_DS7, key, ds7)
         },
       })
-      sim.pins(dev, pins, ['S1', 'S0', 'M', 'Q0', 'Q7'])
+      sim.pins(dev, pins, ['S1', 'S0', 'M', 'MICRO', 'DVCC', 'PROGRUN', 'MS1', 'MS0', 'MM', 'B4', 'CY', 'Q0', 'Q7'])
     }
 
-    // ALU A-input 4:1 mux (74LS157 ×4): selected by MIR B1,B0.
+    // Only the legacy decoder uses the external device bits as an ALU mux.
     {
       const key = sim.driverKey()
       const pins: Record<string, number> = {
         SEL1: n.MIR[16],
         SEL0: n.MIR[15],
+        DVCC: n.CFG_DVCC,
+        MICRO: n.CFG_MICRO,
         ...Object.fromEntries(n.DR1.map((net, i) => [`DR1_${i}`, net])),
         ...Object.fromEntries(n.R0.map((net, i) => [`R0_${i}`, net])),
         ...Object.fromEntries(n.R1.map((net, i) => [`R1_${i}`, net])),
@@ -888,10 +997,11 @@ export class Board {
         ref: 'U32M',
         kind: '74LS157',
         delay: 12,
-        note: 'ALU A 输入选择：B1B0=00 DR1 / 01 R0 / 10 R1 / 11 R2；B 输入固定为 DR2',
+        note: 'ALU 的 A、B 输入为 DR1、DR2。重建版微控用 B1B0 选择 A 输入 DR1/R0/R1/R2。',
         eval: (s) => {
-          const b1 = s.level(n.MIR[16])
-          const b0 = s.level(n.MIR[15])
+          const legacy = s.level(n.CFG_MICRO) === L1 && s.level(n.CFG_DVCC) === L0
+          const b1 = legacy ? s.level(n.MIR[16]) : L0
+          const b0 = legacy ? s.level(n.MIR[15]) : L0
           if ((b1 !== L0 && b1 !== L1) || (b0 !== L0 && b0 !== L1)) {
             for (let i = 0; i < 8; i++) s.drive(n.ALU_A[i], key, LX)
             return
@@ -901,7 +1011,7 @@ export class Board {
           for (let i = 0; i < 8; i++) s.drive(n.ALU_A[i], key, s.level(src[i]))
         },
       })
-      sim.pins(dev, pins, ['SEL1', 'SEL0', ...n.DR1.map((_, i) => `DR1_${i}`), ...n.R0.map((_, i) => `R0_${i}`)])
+      sim.pins(dev, pins, Object.keys(pins).filter((name) => !name.startsWith('Y')))
     }
 
     // JA6 manual/microcontrol mux bank (74LS157 quad muxes, modeled as one logic block).
@@ -910,29 +1020,31 @@ export class Board {
       const pins: Record<string, number> = {
         MICRO: n.CFG_MICRO,
         PROGRUN: n.CFG_PROGRUN,
+        DVCC: n.CFG_DVCC,
         UA0: n.UA[0],
         ...Object.fromEntries(MAIN_SWITCHES.map((sw) => [`SW_${sw}`, n.SW[sw]])),
         SW_LDDR3: n.SW_LDDR3,
         SW_LDDR4: n.SW_LDDR4,
-        A1: n.A_DEC[1],
         A2: n.A_DEC[2],
         A3: n.A_DEC[3],
         A4: n.A_DEC[4],
         A5: n.A_DEC[5],
         A6: n.A_DEC[6],
         B0: n.B_DEC[0],
-        B1: n.B_DEC[1],
         B4: n.B_DEC[4],
         B5: n.B_DEC[5],
-        B6: n.B_DEC[6],
         B7: n.B_DEC[7],
         C5: n.C_DEC[5],
         C6: n.C_DEC[6],
         C7: n.C_DEC[7],
+        M_B0: n.MIR[15],
+        M_B1: n.MIR[16],
         M_WE: n.MIR[17],
         M_CN: n.MIR[18],
+        M_S0: n.MIR[20],
+        M_S1: n.MIR[21],
         JA4: n.CFG_JA4,
-        ...Object.fromEntries(EFFECTIVE_KEYS.map((k) => [`OUT_${k}`, n.E[k]])),
+        ...Object.fromEntries(MUX_KEYS.map((k) => [`OUT_${k}`, n.E[k]])),
       }
       const inputNames = Object.keys(pins).filter((k) => !k.startsWith('OUT_'))
       const dev = sim.addDevice({
@@ -949,7 +1061,7 @@ export class Board {
           const out: Partial<Record<EffectiveKey, Level>> = {}
           if (micro) {
             if (!microRun) {
-              for (const k of EFFECTIVE_KEYS) out[k] = L0
+              for (const k of MUX_KEYS) out[k] = L0
               out.ALUB_OE_N = L1
               out.SWB_OE_N = L1
               out.SR_OE_N = L1
@@ -959,28 +1071,39 @@ export class Board {
               out.LDDR2 = is1(n.A_DEC[3])
               out.LDDR3 = L0
               out.LDDR4 = L0
-              out.LDR0 = is1(n.A_DEC[1])
               out.LDAR = is1(n.A_DEC[6])
               out.LDIR = is1(n.A_DEC[4])
-              out.LOAD = is1(n.A_DEC[5])
-              out.PCINC = is1(n.C_DEC[6])
-              out.PCLOAD = is1(n.C_DEC[7])
               out.ALUB_OE_N = inv(is1(n.B_DEC[5]))
-              out.SWB_OE_N = inv(is1(n.B_DEC[7]))
-              out.SR_OE_N = inv(is1(n.B_DEC[4]))
               const we = is1(n.MIR[17])
               out.WE = we
-              const ramSel = orGate(is1(n.B_DEC[0]), we)
-              out.CE = inv(ramSel)
               out.AR_EN = is1(n.C_DEC[5])
               out.CN_SIG = is1(n.MIR[18])
+              if (L(n.CFG_DVCC) === L1) {
+                const b0 = L(n.MIR[15])
+                const b1 = L(n.MIR[16])
+                const loadAddress = is1(n.A_DEC[5])
+                const ldpc = is1(n.C_DEC[6])
+                const parallel = andGate(L(n.MIR[21]), L(n.MIR[20]))
+                out.SWB_OE_N = orGate(b1, b0, we)
+                out.CE = orGate(b1, inv(b0))
+                out.LOAD = andGate(b1, inv(b0), we)
+                out.PCLOAD = andGate(ldpc, loadAddress)
+                out.PCINC = andGate(ldpc, inv(loadAddress))
+                out.SR_OE_N = orGate(inv(is1(n.B_DEC[4])), parallel)
+              } else {
+                out.LOAD = is1(n.A_DEC[5])
+                out.PCINC = is1(n.C_DEC[6])
+                out.PCLOAD = is1(n.C_DEC[7])
+                out.SWB_OE_N = inv(is1(n.B_DEC[7]))
+                out.SR_OE_N = inv(is1(n.B_DEC[4]))
+                out.CE = inv(orGate(is1(n.B_DEC[0]), we))
+              }
             }
           } else {
             out.LDDR1 = is1(n.SW.LDDR1)
             out.LDDR2 = is1(n.SW.LDDR2)
             out.LDDR3 = is1(n.SW_LDDR3)
             out.LDDR4 = is1(n.SW_LDDR4)
-            out.LDR0 = L0
             out.LDAR = is1(n.SW.LDAR)
             out.LDIR = L0
             out.LOAD = is1(n.SW.LOAD)
@@ -996,7 +1119,7 @@ export class Board {
             out.AR_EN = inv(is1(n.SW.AR))
             out.CN_SIG = is1(n.UA[0])
           }
-          for (const k of EFFECTIVE_KEYS) s.drive(n.E[k], key, out[k] ?? L0)
+          for (const k of MUX_KEYS) s.drive(n.E[k], key, out[k] ?? L0)
         },
       })
       sim.pins(dev, pins, inputNames)
@@ -1048,6 +1171,10 @@ export class Board {
       const pins: Record<string, number> = {
         CN_SIG: n.E.CN_SIG,
         AR_EN: n.E.AR_EN,
+        MICRO: n.CFG_MICRO,
+        DVCC: n.CFG_DVCC,
+        SR_CY_EN: n.SR_CY_EN,
+        SR_CY_D: n.SR_CY_D,
         CY_Q: n.CY_Q,
         T4: n.T[3],
         CARRY_L_N: n.CARRY_L_N,
@@ -1059,6 +1186,7 @@ export class Board {
         CLK_CY: n.CLK_CY,
         CLK_ZI: n.CLK_ZI,
         ...Object.fromEntries(n.BUS.map((net, i) => [`BUS${i}`, net])),
+        ...Object.fromEntries(n.FL.map((net, i) => [`F${i}`, net])),
       }
       const dev = sim.addDevice({
         name: 'U66 74LS32/08/04 进位与标志逻辑',
@@ -1072,14 +1200,17 @@ export class Board {
           const cy = s.level(n.CY_Q)
           const allow = orGate(inv(arEn), inv(cy))
           s.drive(n.ALU_CN, key, andGate(cnSig, allow))
-          const carryHigh = s.level(n.CFG_CARRYHIGH) === L1
-          s.drive(n.CY_D, key, inv(s.level(carryHigh ? n.CARRY_H_N : n.CARRY_L_N)))
+          const dvcc = s.level(n.CFG_MICRO) === L1 && s.level(n.CFG_DVCC) === L1
+          const carryHigh = !dvcc && s.level(n.CFG_CARRYHIGH) === L1
+          const aluCarry = inv(s.level(carryHigh ? n.CARRY_H_N : n.CARRY_L_N))
+          const shiftCarry = s.level(n.SR_CY_EN)
+          s.drive(n.CY_D, key, shiftCarry === L1 ? s.level(n.SR_CY_D) : aluCarry)
           let allZero: Level = L1
-          for (const bit of n.BUS) allZero = andGate(allZero, inv(s.level(bit)))
+          for (const bit of dvcc ? n.FL : n.BUS) allZero = andGate(allZero, inv(s.level(bit)))
           s.drive(n.ZI_D, key, allZero)
-          const clk = andGate(s.level(n.T[3]), arEn)
-          s.drive(n.CLK_CY, key, clk)
-          s.drive(n.CLK_ZI, key, clk)
+          const t4 = s.level(n.T[3])
+          s.drive(n.CLK_CY, key, andGate(t4, orGate(arEn, shiftCarry)))
+          s.drive(n.CLK_ZI, key, andGate(t4, arEn, inv(shiftCarry)))
         },
       })
       sim.pins(dev, pins, Object.keys(pins).filter((k) => !['CN_ALU', 'CY_D', 'ZI_D', 'CLK_CY', 'CLK_ZI'].includes(k)))
@@ -1096,7 +1227,6 @@ export class Board {
         PROGRUN: n.CFG_PROGRUN,
         PROGRD: n.CFG_PROGRD,
         RCO_LOW: n.RCO_LOW,
-        B_DEC1: n.B_DEC[1],
         B_DEC6: n.B_DEC[6],
         ...Object.fromEntries(EFFECTIVE_KEYS.map((k) => [`IN_${k}`, n.E[k]])),
         CLK_DR1: n.CLK_DR1,
@@ -1104,6 +1234,8 @@ export class Board {
         CLK_DR3: n.CLK_DR3,
         CLK_DR4: n.CLK_DR4,
         CLK_LDR0: n.CLK_LDR0,
+        CLK_LDR1: n.CLK_LDR1,
+        CLK_LDR2: n.CLK_LDR2,
         CLK_LDAR: n.CLK_LDAR,
         CLK_IR: n.CLK_IR,
         CLK_LOAD: n.CLK_LOAD,
@@ -1119,12 +1251,11 @@ export class Board {
         PC_LD_N: n.PC_LD_N,
         PC_INC_HIGH: n.PC_INC_HIGH,
         PC_BUF_OE_N: n.PC_BUF_OE_N,
-        R0_BUF_OE_N: n.R0_BUF_OE_N,
       }
       const inputNames = Object.keys(pins).filter(
         (k) =>
           k.startsWith('IN_') ||
-          ['T2', 'T3', 'T4', 'MICRO', 'PROGRUN', 'PROGRD', 'RCO_LOW', 'B_DEC1', 'B_DEC6'].includes(k),
+          ['T2', 'T3', 'T4', 'MICRO', 'PROGRUN', 'PROGRD', 'RCO_LOW', 'B_DEC6'].includes(k),
       )
       const dev = sim.addDevice({
         name: 'U67 74LS08/32 时钟与门控组',
@@ -1144,6 +1275,8 @@ export class Board {
           s.drive(n.CLK_DR3, key, andGate(t4, E('LDDR3')))
           s.drive(n.CLK_DR4, key, andGate(t4, E('LDDR4')))
           s.drive(n.CLK_LDR0, key, andGate(t4, E('LDR0')))
+          s.drive(n.CLK_LDR1, key, andGate(t4, E('LDR1')))
+          s.drive(n.CLK_LDR2, key, andGate(t4, E('LDR2')))
           s.drive(n.CLK_LDAR, key, andGate(memT, E('LDAR')))
           s.drive(n.CLK_IR, key, andGate(t4, E('LDIR')))
           s.drive(n.CLK_LOAD, key, andGate(t4, E('LOAD')))
@@ -1153,14 +1286,16 @@ export class Board {
           s.drive(n.WR_PULSE, key, wr)
           s.drive(n.RAM_WE_N, key, inv(wr))
           s.drive(n.RAM_CS_N, key, E('CE'))
-          s.drive(n.RAM_OE_N, key, L0)
+          // Release the bus for the entire write cycle, including setup/hold
+          // on either side of the shorter active-low write strobe.
+          s.drive(n.RAM_OE_N, key, E('WE'))
           s.drive(n.ROM_OE_N, key, L0)
           s.drive(n.PC_LD_N, key, inv(E('PCLOAD')))
           s.drive(n.PC_INC_HIGH, key, andGate(E('PCINC'), s.level(n.RCO_LOW)))
           s.drive(n.CLK_MIR, key, andGate(t2, orGate(s.level(n.CFG_PROGRUN), s.level(n.CFG_PROGRD))))
           s.drive(n.CLK_UPC_EARLY, key, andGate(t4, s.level(n.CFG_PROGRUN)))
-          s.drive(n.PC_BUF_OE_N, key, micro ? inv(s.level(n.B_DEC[6])) : L1)
-          s.drive(n.R0_BUF_OE_N, key, micro ? inv(s.level(n.B_DEC[1])) : L1)
+          const pcRead = andGate(s.level(n.CFG_MICRO), s.level(n.CFG_PROGRUN), s.level(n.B_DEC[6]))
+          s.drive(n.PC_BUF_OE_N, key, inv(pcRead))
         },
       })
       sim.pins(dev, pins, inputNames)
@@ -1201,6 +1336,7 @@ export class Board {
     for (let i = 0; i < 6; i++) sim.drive(n.UA[i], this.uaKeys[i], this.ua & (1 << i) ? L1 : L0)
     for (let i = 0; i < 24; i++) sim.drive(n.MK[i], this.mkKeys[i], this.mk & (1 << i) ? L1 : L0)
     sim.drive(n.CFG_MICRO, this.cfgKeys.MICRO, this.selMicro ? L1 : L0)
+    sim.drive(n.CFG_DVCC, this.cfgKeys.DVCC, this.microMode === 'dvcc' ? L1 : L0)
     sim.drive(n.CFG_JA4, this.cfgKeys.JA4, this.ja4 ? L1 : L0)
     sim.drive(n.CFG_CARRYHIGH, this.cfgKeys.CARRYHIGH, this.carryHigh ? L1 : L0)
     sim.drive(n.CFG_PROGRUN, this.cfgKeys.PROGRUN, this.progMode === 'run' ? L1 : L0)
@@ -1279,6 +1415,11 @@ export class Board {
     this.refreshSwitchNets()
   }
 
+  setDecoderMode(mode: MicroMode) {
+    this.microMode = mode
+    this.refreshSwitchNets()
+  }
+
   setJa4(value: boolean) {
     this.ja4 = value
     this.refreshSwitchNets()
@@ -1298,7 +1439,7 @@ export class Board {
   }
 
   /**
-   * One machine cycle: non-overlapping T1 → T2 → T3 → T4 phases (30 ns each).
+   * One machine cycle: non-overlapping T1 → T2 → T3 → T4 phases (160 ns each).
    * T2 latches the microinstruction, T4 clocks datapath latches / µPC.
    */
   pulse(): PulseResult {
@@ -1306,7 +1447,6 @@ export class Board {
     const n = this.n
     sim.settle(10)
     const executed = this.readUpc()
-    const wasRun = this.progMode === 'run'
     const t0 = sim.time + 20
     // Physical TTL propagation adds up to ~80 ns from T2 (µIR latch) to the
     // bus transceivers. Give each T phase 160 ns so buses are stable before
@@ -1325,26 +1465,22 @@ export class Board {
         this.driveT(tIdx, L1)
       })
     }
+    // Count the strobe at the actual output latch, including manual LOAD.
+    let load = false
+    sim.at(t0 + 3.5 * step, () => { load = sim.level(n.CLK_LOAD) === L1 })
     sim.at(t0 + 4 * step, () => this.driveT(3, L0))
     sim.runUntil(t0 + 5 * step + 180)
     this.pulseCount += 1
     this.ticks += 1
 
     let wroteRom = false
-    let load = false
+    if (load) this.loadCount += 1
     if (this.progMode === 'write') {
       this.writeRom(this.ua, this.mk)
       wroteRom = true
       this.lastExecAddr = this.ua
     } else {
       this.lastExecAddr = this.progMode === 'read' ? this.ua : executed
-      if (this.progMode === 'run' && this.selMicro) {
-        const a = (this.readMir() >>> 12) & 7
-        if (a === 5) {
-          this.loadCount += 1
-          load = true
-        }
-      }
     }
     return { executedAddr: this.lastExecAddr, load, wroteRom }
   }
@@ -1429,6 +1565,7 @@ export class Board {
   }
 
   loadDefaultRom() {
+    this.setDecoderMode('legacy')
     this.loadRom(defaultRom())
   }
 
@@ -1467,10 +1604,12 @@ export class Board {
     const sw = L(n.E.SWB_OE_N) === L0
     const alu = L(n.E.ALUB_OE_N) === L0
     const shift = L(n.E.SR_OE_N) === L0
-    const ram = L(n.RAM_CS_N) === L0 && L(n.RAM_WE_N) === L1
+    const ram = L(n.RAM_CS_N) === L0 && L(n.RAM_OE_N) === L0 && L(n.RAM_WE_N) === L1
     const pc = L(n.PC_BUF_OE_N) === L0
     const r0 = L(n.R0_BUF_OE_N) === L0
-    const count = [sw, alu, shift, ram, pc, r0].filter(Boolean).length
+    const r1 = L(n.R1_BUF_OE_N) === L0
+    const r2 = L(n.R2_BUF_OE_N) === L0
+    const count = [sw, alu, shift, ram, pc, r0, r1, r2].filter(Boolean).length
     const drivers: BusDriverState = {
       sw,
       alu,
@@ -1478,6 +1617,8 @@ export class Board {
       ram,
       pc,
       r0,
+      r1,
+      r2,
       count,
       conflict: busLow.unknown || busHigh.unknown || count > 1,
     }
@@ -1485,7 +1626,7 @@ export class Board {
     const aluFn = decodeMicro(mir)
     const carryLow: 0 | 1 = L(n.CARRY_L_N) === L0 ? 1 : 0
     const carryHigh: 0 | 1 = L(n.CARRY_H_N) === L0 ? 1 : 0
-    const aluCarry = this.carryHigh ? carryHigh : carryLow
+    const aluCarry = this.carryHigh && !(this.selMicro && this.microMode === 'dvcc') ? carryHigh : carryLow
     // In manual (non-micro) mode the ALU function switches are UA5..0; show them in inspector even before MIR updates.
     const manualFn = !this.selMicro
       ? {
@@ -1511,6 +1652,7 @@ export class Board {
       runMode: this.runMode,
       runControl: this.runControl,
       selMicro: this.selMicro,
+      microMode: this.microMode,
       ja4: this.ja4,
       carryHigh: this.carryHigh,
       dr1: this.readReg8(n.DR1),
@@ -1522,6 +1664,8 @@ export class Board {
       pc: this.readReg8(n.PC),
       ir: this.readReg8(n.IR),
       r0: this.readReg8(n.R0),
+      r1: this.readReg8(n.R1),
+      r2: this.readReg8(n.R2),
       outLatch: this.readReg8(n.OUT),
       cy: L(n.CY_Q) === L1 ? 1 : 0,
       zi: L(n.ZI_Q) === L1 ? 1 : 0,
