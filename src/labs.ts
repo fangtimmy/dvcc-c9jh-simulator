@@ -1,6 +1,10 @@
 import type { BoardSnapshot, MainSwitch, ProgMode, RunControl, RunMode } from './sim/board'
 import { SAMPLE_WORD, MONITOR_PROGRAM } from './sim/microcode'
-import { COMPLEX_PROGRAM, complexRom, SHIFT_PROGRAM, shiftRom } from './sim/modelPrograms'
+import {
+  COMPLEX_PROGRAM, complexRom, SHIFT_PROGRAM, shiftRom,
+  EXT8255_PROGRAM, EXT8253_PROGRAM, ADC0809_PROGRAM, DAC0832_PROGRAM, OUT8212_PROGRAM, RISC_PROGRAM,
+  ext8255Rom, ext8253Rom, out8212Rom,
+} from './sim/modelPrograms'
 
 export type LabAction =
   | { type: 'reset' }
@@ -26,6 +30,13 @@ export type LabAction =
   | { type: 'dvccRom'; words: Uint32Array }
   | { type: 'rom'; addr: number; word: number }
   | { type: 'runUntilOutput'; max?: number }
+  | { type: 'extChip'; value: import('./sim/extensions').ExtChip }
+  | { type: 'extAnalog'; value: number }
+  | { type: 'dpWrite'; side: 'L' | 'R'; addr: number; value: number }
+  | { type: 'dpRead'; side: 'L' | 'R'; addr: number }
+  | { type: 'riscLoad'; program: Record<number, number> }
+  | { type: 'riscReset' }
+  | { type: 'riscStep'; count: number }
 
 export interface LabStep {
   title: string
@@ -40,7 +51,7 @@ export interface Lab {
   num: number | null
   title: string
   short: string
-  tag: '手控' | '微程序' | '整机' | '自由'
+  tag: '手控' | '微程序' | '整机' | '扩展' | '自由'
   duration: string
   goal: string
   theory: string[]
@@ -92,6 +103,49 @@ function modelPreset(words: Uint32Array, program: number[]): LabAction[] {
     { type: 'swc', value: 1 }, { type: 'swa', value: 1 },
     { type: 'dvccRom', words }, { type: 'ram', program },
   ]
+}
+
+
+const HEX2 = (v: number) => (v & 0xff).toString(16).toUpperCase().padStart(2, '0')
+
+/** 把一步里的动作 DSL 翻译成学生看得懂的操作清单。 */
+export function describeActions(actions: LabAction[]): string[] {
+  const out: string[] = []
+  for (const a of actions) {
+    switch (a.type) {
+      case 'reset': out.push('按总清（复位）'); break
+      case 'main': out.push(`${a.name}=${a.value}`); break
+      case 'lddr3': out.push(`LDDR3=${a.value}`); break
+      case 'lddr4': out.push(`LDDR4=${a.value}`); break
+      case 'kd': out.push(`KD=${HEX2(a.value)}H`); break
+      case 'ua': out.push(`UA5–0=${a.value.toString(2).padStart(6, '0')}B（${HEX2(a.value)}H）`); break
+      case 'mk': out.push(`MK24–1=${a.value.toString(16).toUpperCase().padStart(6, '0')}H`); break
+      case 'swc': out.push(`SWC=${a.value}`); break
+      case 'swa': out.push(`SWA=${a.value}`); break
+      case 'prog': out.push(`编程开关=${a.value === 'run' ? '运行' : a.value === 'read' ? '读' : '写'}`); break
+      case 'runMode': out.push(`运行方式=${a.value === 'single' ? '单步' : '连续'}`); break
+      case 'runControl': out.push(`运行控制=${a.value === 'run' ? '运行' : '停止'}`); break
+      case 'micro': out.push(a.value ? 'JA6=微控' : 'JA6=手控'); break
+      case 'ja4': out.push(a.value ? 'JA4=接通' : 'JA4=断开'); break
+      case 'carryHigh': out.push(a.value ? '16 位进位级联=接通' : '16 位进位级联=断开'); break
+      case 'pulse': out.push('按单脉冲'); break
+      case 'pulses': out.push(`按单脉冲×${a.count}`); break
+      case 'runUntilOutput': out.push('连续运行至 OUT 锁存'); break
+      case 'ram': out.push('装载主存程序'); break
+      case 'ramClear': out.push('清空主存'); break
+      case 'romDefault': out.push('恢复默认控存'); break
+      case 'dvccRom': out.push('装载 24 位控存镜像'); break
+      case 'rom': out.push(`写 28C16[${HEX2(a.addr)}H]=${a.word.toString(16).toUpperCase().padStart(6, '0')}H`); break
+      case 'extChip': out.push(`扩展区 JP1 选择：${a.value === 'none' ? '不接' : a.value}`); break
+      case 'extAnalog': out.push(`模拟电位器=${HEX2(a.value)}H`); break
+      case 'dpWrite': out.push(`${a.side === 'L' ? '左' : '右'}端口写 [${HEX2(a.addr)}H]=${HEX2(a.value)}H`); break
+      case 'dpRead': out.push(`${a.side === 'L' ? '左' : '右'}端口读 [${HEX2(a.addr)}H]`); break
+      case 'riscLoad': out.push('装载 RISC 监控程序'); break
+      case 'riscReset': out.push('RISC 复位（PC=00H）'); break
+      case 'riscStep': out.push(`RISC 单步×${a.count} 个机器周期`); break
+    }
+  }
+  return out
 }
 
 export const LABS: Lab[] = [
@@ -664,6 +718,471 @@ export const LABS: Lab[] = [
     ],
   },
 ]
+
+
+function extPreset(rom: Uint32Array, program: Record<number, number>, chip: import('./sim/extensions').ExtChip, extra: LabAction[] = []): LabAction[] {
+  return [
+    ...mainReset,
+    { type: 'lddr3', value: 0 }, { type: 'lddr4', value: 0 },
+    { type: 'kd', value: 0 }, { type: 'ua', value: 0 }, { type: 'mk', value: 0 },
+    { type: 'swc', value: 1 }, { type: 'swa', value: 1 },
+    { type: 'prog', value: 'run' }, { type: 'runMode', value: 'single' }, { type: 'runControl', value: 'run' },
+    { type: 'micro', value: true }, { type: 'ja4', value: true }, { type: 'carryHigh', value: false },
+    { type: 'extChip', value: chip },
+    { type: 'ramClear' }, { type: 'ram', program },
+    { type: 'dvccRom', words: rom },
+    { type: 'reset' },
+    ...extra,
+  ]
+}
+
+export const EXTENSION_LABS: Lab[] = [
+  {
+    id: 'lab10',
+    num: 10,
+    title: '扩展 8255 并行口',
+    short: '8255 并行口',
+    tag: '扩展',
+    duration: '约 12 分钟',
+    goal: '在复杂模型机上用 CIN/COUT 读写 8255：KD 开关作 A 口输入，显示灯作 B 口输出。',
+    theory: [
+      '表 3-10 在 C8JHE3 基础上增加 6 个微码字：1E/1F（PC→AR、PC+1 后转入端口读写分支）、37/39（RAM→BUS→AR 取端口地址 D）、38（[D]→R，B1B0=10 且 WE=0 时扩展口驱动内部总线）、3A（R→[D]，B1B0=10 且 WE=1 时写端口）。',
+      'CIN D,R 机器码 `1110 00RR，D`，COUT R,D 为 `1111 00RR，D`（手册第 93–94 页）。C8JHE4 程序为 IN R0; COUT R0,[03]; CIN [00],R0; COUT R0,[01]; JMP 00H。',
+      '程序先送控制字 90H（方式 0，A 口输入、B 口输出），然后从 A 口读入 KD 开关，写到 B 口显示。',
+    ],
+    notes: ['JP1 短路片选 8255CS；数据总线经 8 芯排线接 BUS1，KZ 提供 A0/A1/CS/RD/WR。', '本实验使用实验九的 C8JHE3 控存为基线，再覆盖表 3-10 的 6 个字（见 C8JHE4.txt）。'],
+    preset: extPreset(ext8255Rom(), EXT8255_PROGRAM, '8255', [{ type: 'kd', value: 0x90 }]),
+    steps: [
+      {
+        title: 'IN R0 读入控制字 90H',
+        detail: 'KD 置 1001 0000（90H），总清后发 5 个脉冲：00H 控制台命令转入取指，取出 44H（IN 01,R0）并由 14H 微码把 KD 锁入 R0。',
+        observe: 'R0=90H，IR=44H。',
+        actions: [{ type: 'kd', value: 0x90 }, { type: 'reset' }, pulses(5)],
+        done: (s) => s.r0 === 0x90 && s.ir === 0x44 && s.upc === 1,
+      },
+      {
+        title: 'COUT R0,[03] 写入 8255 控制字',
+        detail: '再发 5 个脉冲执行 F0 03：1F→39 取端口地址 03H 入 AR，3AH 把 R0 写入 8255 控制口。',
+        observe: '8255 控制字=90H：方式 0，A 口输入，B 口输出。',
+        actions: [pulses(5)],
+        done: (s) => s.ext.p8255.control === 0x90 && s.ext.portAddr === 0x03,
+      },
+      {
+        title: 'KD=3CH，CIN [00],R0 读 A 口',
+        detail: '把 KD 改为 0011 1100（3CH），再发 5 个脉冲执行 E0 00：37 取端口 00H，38H 在 B1B0=10、WE=0 时让 8255 A 口数据上总线并锁入 R0。',
+        observe: 'R0=3CH；8255 A 口输入直接取自 KD 开关 K13–K6。',
+        actions: [{ type: 'kd', value: 0x3c }, pulses(5)],
+        done: (s) => s.r0 === 0x3c && s.ext.lastOp === 'read' && s.ext.portAddr === 0x00,
+      },
+      {
+        title: 'COUT R0,[01] 写 B 口，观察显示',
+        detail: '再发 5 个脉冲执行 F0 01：R0 写入 8255 B 口，同时输出锁存器把同值送数码管。',
+        observe: 'B 口输出=3CH，显示灯显示 3CH，与 KD 输入一致。',
+        actions: [pulses(5)],
+        done: (s) => s.ext.p8255.portB === 0x3c && s.outLatch === 0x3c,
+      },
+      {
+        title: '改动 KD，验证输入随开关变化',
+        detail: '把运行方式切到连续，或直接改 KD 后继续单步：程序会继续执行 JMP 00H 并循环。',
+        observe: '任一 KD 值都会经 A 口读入并原样出现在 B 口。',
+        actions: [{ type: 'kd', value: 0x81 }],
+        done: (s) => s.ext.p8255.control === 0x90 && s.kd === 0x81,
+      },
+    ],
+  },
+  {
+    id: 'lab11',
+    num: 11,
+    title: '扩展 8253 定时/计数器',
+    short: '8253 方波',
+    tag: '扩展',
+    duration: '约 12 分钟',
+    goal: '对 8253 写入控制字与计数初值，使通道 1 输出方式 3 方波。',
+    theory: [
+      '表 3-12 在 C8JHE3 上改写 8 个微码字：11H 为 CLR 微码入口（CLR R 机器码 0111 00RR），2C–2F 为 LDA 微码（LDA 00 M 00 rd + D），1F/39/3A 为 COUT 端口写。',
+      'C8JHE5 程序：IN R0; COUT R0,[03]; CLR R0; LDA M,20H,R0; COUT R0,[01]; CLR R0; LDA M,21H,R0; COUT R0,[01]; JMP M,00H；20H=10H、21H=00H 是通道 1 的时间常数。',
+      '控制字 76H = 01 11 011 0：选择通道 1、先低后高写 16 位初值、方式 3（方波）、二进制计数。初值 0010H=16，OUT1 方波周期为 16 个 CLK。',
+    ],
+    notes: ['手册第 98 页把 JMP M,00H 排印成 10 00，表 3-8 的直接寻址 JMP 应为 08 00；C8JHE5.txt 保留原书字节并加注。', 'CLK 接 J30(H24)；模拟器每发一个 T 周期脉冲给 8253 一个外部时钟计数。'],
+    preset: extPreset(ext8253Rom(), EXT8253_PROGRAM, '8253', [{ type: 'kd', value: 0x76 }]),
+    steps: [
+      {
+        title: 'IN R0 读入控制字 76H',
+        detail: 'KD 置 0111 0110（76H），总清后发 5 个脉冲执行 IN R0。',
+        observe: 'R0=76H。',
+        actions: [{ type: 'extChip', value: '8253' }, { type: 'kd', value: 0x76 }, { type: 'reset' }, pulses(5)],
+        done: (s) => s.r0 === 0x76 && s.ir === 0x44,
+      },
+      {
+        title: 'COUT R0,[03] 写入 8253 控制口',
+        detail: '再发 5 个脉冲执行 F0 03。',
+        observe: '8253 通道 1 控制字=76H：方式 3、先低后高、二进制。',
+        actions: [pulses(5)],
+        done: (s) => s.ext.p8253.control[1] === 0x76,
+      },
+      {
+        title: 'CLR R0 → LDA 20H → COUT R0,[01] 写入初值低字节 10H',
+        detail: '继续发 15 个脉冲：70H 清 R0（11H 微码），10H 20H 从 20H 取 10H 装入 R0（2C–2F），F0 01 写入通道 1 低字节。',
+        observe: '通道 1 重装值=0010H，计数初值 16。',
+        actions: [pulses(15)],
+        done: (s) => s.ext.p8253.reload[1] === 0x10 && s.r0 === 0x10,
+      },
+      {
+        title: '高字节 00H 写入，OUT1 开始输出方波',
+        detail: '发 12 个脉冲读完第二组 LDA/COUT：21H 单元为 00H，写高字节后计数初值生效。',
+        observe: '控制字=76H、重装值=0010H；每 8 个 CLK 翻转一次输出。',
+        actions: [pulses(12)],
+        done: (s) => s.ext.p8253.reload[1] === 0x10 && s.ext.p8253.control[1] === 0x76,
+      },
+      {
+        title: '观察 OUT1 电平随 CLK 翻转',
+        detail: '继续发 11 个脉冲，使 CLK 计数回到 16 的整数倍（相位 0）；再发 8 个脉冲进入后半周期。',
+        observe: 'OUT1 先为高电平（相位 0–7），随后变为低电平（相位 8–15），即 16 分频方波。',
+        actions: [pulses(11)],
+        done: (s) => s.ext.p8253.out[1] === 1,
+      },
+      {
+        title: '后半周期：OUT1 变低',
+        detail: '再发 8 个脉冲。',
+        observe: 'OUT1=0；再过 8 个脉冲又会回到 1。',
+        actions: [pulses(8)],
+        done: (s) => s.ext.p8253.out[1] === 0,
+      },
+    ],
+  },
+  {
+    id: 'lab12',
+    num: 12,
+    title: '扩展 ADC0809 模数转换',
+    short: 'ADC0809 采样',
+    tag: '扩展',
+    duration: '约 10 分钟',
+    goal: '对 ADC0809 通道 0 启动转换并把采样值读回模型机显示。',
+    theory: [
+      '实验十二直接使用实验十的 C8JHE4 微码：CIN/COUT 通过端口 00H 启动并读取 ADC0809，端口 01H 送显示。',
+      '程序：IN R0（KD=00H 选通道 0）; COUT R0,[00] 启动转换; CIN [00],R0 读结果; COUT R0,[01] 显示; JMP 00H。',
+      'DB1 电位器（模拟输入）决定采样值；因为采集时钟较慢，手册要求单步运行。',
+    ],
+    notes: ['0809CLK 接 J30(H24)；JP1 短路片选 0809CS；本模型用“模拟电位器”数值（0–255）表示输入电压。'],
+    preset: extPreset(ext8255Rom(), ADC0809_PROGRAM, '0809', [{ type: 'kd', value: 0x00 }, { type: 'extAnalog', value: 0x80 }]),
+    steps: [
+      {
+        title: 'IN R0 读入通道号 00H',
+        detail: 'KD=00H 选择通道 0；总清后发 5 个脉冲执行 IN R0。',
+        observe: 'R0=00H。',
+        actions: [{ type: 'extAnalog', value: 0x80 }, { type: 'kd', value: 0x00 }, { type: 'reset' }, pulses(5)],
+        done: (s) => s.r0 === 0x00 && s.ir === 0x44,
+      },
+      {
+        title: 'COUT R0,[00] 启动通道 0 转换',
+        detail: '再发 5 个脉冲执行 F0 00，把通道号写入 ADC0809 端口 00H。',
+        observe: 'ADC 启动一次转换，采样值等于电位器电压 80H。',
+        actions: [pulses(5)],
+        done: (s) => s.ext.adc.started && s.ext.adc.channel === 0 && s.ext.adc.sample === 0x80,
+      },
+      {
+        title: 'CIN [00],R0 读回采样值',
+        detail: '再发 5 个脉冲执行 E0 00。',
+        observe: 'R0=80H，对应电位器中间值。',
+        actions: [pulses(5)],
+        done: (s) => s.r0 === 0x80 && s.ext.lastOp === 'read',
+      },
+      {
+        title: 'COUT R0,[01] 送数码管显示',
+        detail: '再发 5 个脉冲执行 F0 01。',
+        observe: '显示灯/数码管显示 80H。',
+        actions: [pulses(5)],
+        done: (s) => s.outLatch === 0x80,
+      },
+      {
+        title: '调节电位器到 C0H，重新采样',
+        detail: '把模拟电位器拨到 1100 0000（C0H），总清后连续发 20 个脉冲重跑程序。',
+        observe: '读出并显示 C0H。',
+        actions: [{ type: 'extAnalog', value: 0xc0 }, { type: 'reset' }, pulses(20)],
+        done: (s) => s.ext.adc.sample === 0xc0 && s.outLatch === 0xc0,
+      },
+    ],
+  },
+  {
+    id: 'lab13',
+    num: 13,
+    title: '扩展 DAC0832 数模转换',
+    short: 'DAC0832 输出',
+    tag: '扩展',
+    duration: '约 8 分钟',
+    goal: '把 8 位数字量经 DAC0832 转成模拟电压，验证 FFH≈5V、80H≈2.5V、00H≈0V。',
+    theory: [
+      '实验十三使用实验十的 C8JHE4 微码；程序 IN R0；COUT R0,[00]；JMP 00H 不断把 KD 开关值送 DAC。',
+      'DAC0832 输入 FFH 时输出约 5V，80H 时约 2.5V，00H 为 0V（手册第 104 页只给出 FF→约 5V、80→约 0V 的粗略说明，本模型按 0–5V 线性换算并在界面上同时给出数字量与电压）。',
+    ],
+    notes: ['JP1 短路片选 0832CS；WB1 用于调节 0809/0832 基准电压。'],
+    preset: extPreset(ext8255Rom(), DAC0832_PROGRAM, '0832', [{ type: 'kd', value: 0xff }]),
+    steps: [
+      {
+        title: 'KD=FFH，IN R0 读入数字量',
+        detail: '总清后发 5 个脉冲执行 IN R0。',
+        observe: 'R0=FFH。',
+        actions: [{ type: 'kd', value: 0xff }, { type: 'reset' }, pulses(5)],
+        done: (s) => s.r0 === 0xff,
+      },
+      {
+        title: 'COUT R0,[00] 送出 D/A 数据',
+        detail: '再发 5 个脉冲执行 F0 00。',
+        observe: 'DAC 数据=FFH，模拟电压约 5.00V。',
+        actions: [pulses(5)],
+        done: (s) => s.ext.dac.value === 0xff && s.ext.dac.voltage >= 4.9,
+      },
+      {
+        title: '运行循环，确认 JMP 00H 回到入口',
+        detail: '再发 6 个脉冲：08H 00H 把 PC 置回 00H。',
+        observe: 'PC=00H、µPC=01H，可继续循环。',
+        actions: [pulses(6)],
+        done: (s) => s.pc === 0x00 && s.upc === 1,
+      },
+      {
+        title: 'KD=80H，输出中间电压',
+        detail: '改 KD=80H，总清后发 10 个脉冲。',
+        observe: 'DAC 数据=80H，电压约 2.51V。',
+        actions: [{ type: 'kd', value: 0x80 }, { type: 'reset' }, pulses(10)],
+        done: (s) => s.ext.dac.value === 0x80 && s.ext.dac.voltage > 2.4 && s.ext.dac.voltage < 2.6,
+      },
+      {
+        title: 'KD=00H，输出 0V',
+        detail: '改 KD=00H，总清后发 10 个脉冲。',
+        observe: 'DAC 数据=00H，电压 0V。',
+        actions: [{ type: 'kd', value: 0x00 }, { type: 'reset' }, pulses(10)],
+        done: (s) => s.ext.dac.value === 0x00 && s.ext.dac.voltage === 0,
+      },
+    ],
+  },
+  {
+    id: 'lab14',
+    num: 14,
+    title: '双端口 RAM 读写',
+    short: 'IDT7132',
+    tag: '扩展',
+    duration: '约 8 分钟',
+    goal: '用左右两组端口读写同一片 IDT7132 双端口静态 RAM，理解共享存储与总线仲裁。',
+    theory: [
+      'IDT7132 是 2K×16 位高速双端口静态 RAM，有两组独立地址、数据与控制总线；两组同时访问同一单元时由片内仲裁逻辑让后访问方等待。',
+      '实验箱只引出 XA0–XA7，本仿真按 256 字节建模。左端口控制 CE/WE/OE 接 K6/K7/K8，右端口接 K17/K16/K15，数据线 J5 接外部总线 EXJ2、J6 接 KBUS。',
+      '手册步骤：先由左路写地址→写数据 0-1-0-1，再由右路 OE=0 读出；反之亦然。',
+    ],
+    notes: ['本模型用扩展端口动作直接模拟左右端口读写，保留跨端口可见性。'],
+    preset: [
+      ...manualPreset(),
+      { type: 'extChip', value: '7132' },
+    ],
+    steps: [
+      {
+        title: '左端口写入 12H ← 5AH',
+        detail: '左路 CE=0、WE=0 写脉冲写入地址 12H，数据来自外部总线 5AH。',
+        observe: 'IDT7132 单元 [12H]=5AH。',
+        actions: [{ type: 'dpWrite', side: 'L', addr: 0x12, value: 0x5a }],
+        done: (s) => s.ext.dpram.mem[0x12] === 0x5a && s.ext.dpram.leftData === 0x5a,
+      },
+      {
+        title: '右端口读出 12H',
+        detail: '右路 CE=0、OE=0，从右端口读同一地址。',
+        observe: '右端口数据=5AH，证明左右端口共享同一存储阵列。',
+        actions: [{ type: 'dpRead', side: 'R', addr: 0x12 }],
+        done: (s) => s.ext.dpram.rightData === 0x5a,
+      },
+      {
+        title: '右端口改写 2AH ← C3H',
+        detail: '右路 CE=0、WE=0 写入 C3H。',
+        observe: '单元 [2AH]=C3H。',
+        actions: [{ type: 'dpWrite', side: 'R', addr: 0x2a, value: 0xc3 }],
+        done: (s) => s.ext.dpram.mem[0x2a] === 0xc3,
+      },
+      {
+        title: '左端口读出 2AH',
+        detail: '左路 OE=0 读出 2AH。',
+        observe: '左端口数据=C3H，左右互通。',
+        actions: [{ type: 'dpRead', side: 'L', addr: 0x2a }],
+        done: (s) => s.ext.dpram.leftData === 0xc3,
+      },
+    ],
+  },
+  {
+    id: 'lab15',
+    num: 15,
+    title: '大规模集成电路实验一：EPM240 可重构 ALU',
+    short: 'EPM240 ALU',
+    tag: '扩展',
+    duration: '约 10 分钟',
+    goal: '按手册第 108–109 页的 VHDL 理解并验证用 EPM240 替代 74LS181 的可重构运算器。',
+    theory: [
+      'VHDL 实体 alu：exin 8 位输入，lddr1/lddr2/alub 控制，kz 6 位功能选择；T4·lddr1 或 T4·lddr2 上升沿把 exin 分别锁入 A、B；alub=0 时输出 S，否则输出高阻 ZZZZZZZZ。',
+      'kz=100101 → S=A+B；kz=000001 → S=A；kz=101010 → S=B；其它 kz 输出 0。',
+      '接线：CJ7 接 BUS2(IN)，CJ8 接 EXJ2(OUT)，CJ5 接 JM3(KZ)，CJ6_0/1/2 接 ALUB/LDDR1/LDDR2，CJ6_7 接 TS4。',
+    ],
+    notes: ['KZ 与 74LS181 无关，是 EPM240 内部 VHDL 的自定义功能码；本实验用面板 UA5–0 作为 KZ 输入。'],
+    preset: [...manualPreset(), { type: 'extChip', value: 'epm240' }],
+    steps: [
+      {
+        title: 'KD=35H，T4 锁入 A 寄存器',
+        detail: 'ALUB=1、SWB=0、KD=35H、LDDR1=1，按一次单脉冲：T4·lddr1 上升沿把 exin 锁入 EPM240 的 A。',
+        observe: 'EPM240 A=35H。',
+        actions: [m('ALUB', 1), m('AR', 1), m('SWB', 0), m('LDDR1', 1), m('LDDR2', 0), { type: 'kd', value: 0x35 }, pulse],
+        done: (s) => s.ext.epm240.a === 0x35 && s.dr1 === 0x35,
+      },
+      {
+        title: 'KD=48H，锁入 B 寄存器',
+        detail: 'LDDR1=0、LDDR2=1、KD=48H，按一次单脉冲。',
+        observe: 'EPM240 B=48H。',
+        actions: [m('LDDR1', 0), m('LDDR2', 1), { type: 'kd', value: 0x48 }, pulse, m('LDDR2', 0)],
+        done: (s) => s.ext.epm240.b === 0x48 && s.ext.epm240.a === 0x35,
+      },
+      {
+        title: 'kz=100101：S=A+B=7DH',
+        detail: 'SWB=1、ALUB=0、UA5–0=100101（100101B=25H），再发一次脉冲使 EPM240 按新 KZ 求值。',
+        observe: 'EPM240 输出 S=7DH（35H+48H），进位 0。',
+        actions: [m('SWB', 1), m('ALUB', 0), { type: 'ua', value: 0b100101 }, pulse],
+        done: (s) => s.ext.epm240.s === 0x7d,
+      },
+      {
+        title: 'kz=000001：S=A=35H',
+        detail: 'UA5–0 拨 000001，再发一次脉冲。',
+        observe: 'EPM240 输出 S=35H，即 A 直通。',
+        actions: [{ type: 'ua', value: 0b000001 }, pulse],
+        done: (s) => s.ext.epm240.s === 0x35,
+      },
+      {
+        title: 'kz=101010：S=B=48H',
+        detail: 'UA5–0 拨 101010，再发一次脉冲。',
+        observe: 'EPM240 输出 S=48H，即 B 直通。',
+        actions: [{ type: 'ua', value: 0b101010 }, pulse],
+        done: (s) => s.ext.epm240.s === 0x48,
+      },
+      {
+        title: 'alub=1：输出高阻',
+        detail: '把 ALUB 拨回 1。',
+        observe: 'VHDL 进入 else 分支 s<=ZZZZZZZZ，EPM240 不再驱动总线。',
+        actions: [m('ALUB', 1)],
+        done: (s) => s.main.ALUB === 1 && s.ext.epm240.s === 0x48,
+      },
+    ],
+  },
+  {
+    id: 'lab16',
+    num: 16,
+    title: '大规模集成电路实验二：CPLD 8212 并行口',
+    short: 'CPLD 8212',
+    tag: '扩展',
+    duration: '约 10 分钟',
+    goal: '用 CPLD 实现的 8212 作为输出端口，执行新 OUT 指令把 KD 输入显示到 LZD15–8。',
+    theory: [
+      '8212 由 CPLD 描述：DI7–0 数据输入，DO7–0 数据输出，DS1/DS2 片选，MD 方式，STB 选通，CLR 清零。DS1=0 且 DS2=1 时芯片被选中；MD=1 时由 DS1-DS2 执行锁存，MD=0 时 STB=0 锁存。',
+      '实验十六在实验七模型机上只改写表 3-14 的一个微码字：1FH=010207，即 OUT R（1111 00RR）把 RS 经总线写入 8212 输出口，B1B0=10、WE=1。',
+      'C8JHE6 程序：44（IN 01,R0）；F0（OUT R0）；08 00（JMP 00H）。',
+    ],
+    notes: ['模拟器以 C8JHE3 控存为基线覆盖表 3-14，因为 44/F0/08 是复杂模型机指令编码；实际实验箱把该字写入实验七控存的 1FH 地址。', '接线：CJ7 接 KBUS1（输入），CJ8 接 EXJ2（输出），CJ6_0 接 Y2，CJ6_1 接 VCC，CJ6_2 接 GND，CJ6_3 接 WR，CJ6_7 接 CLR。'],
+    preset: extPreset(out8212Rom(), OUT8212_PROGRAM, '8212', [{ type: 'kd', value: 0xa5 }]),
+    steps: [
+      {
+        title: 'KD=A5H，IN R0 读入输入数据',
+        detail: '总清后发 5 个脉冲执行 44H（IN 01,R0）。',
+        observe: 'R0=A5H。',
+        actions: [{ type: 'kd', value: 0xa5 }, { type: 'reset' }, pulses(5)],
+        done: (s) => s.r0 === 0xa5 && s.ir === 0x44,
+      },
+      {
+        title: 'OUT R0 写入 8212 输出锁存',
+        detail: '再发 3 个脉冲执行 F0：1FH 用改写后的 010207 微码把 RS 送总线，B1B0=10/WE=1 在 T4 把数据锁入 8212。',
+        observe: '8212 输出=A5H，LZD15–8 显示 A5H。',
+        actions: [pulses(3)],
+        done: (s) => s.ext.out8212 === 0xa5 && s.outLatch === 0xa5,
+      },
+      {
+        title: 'JMP 00H 回到入口继续循环',
+        detail: '再发 6 个脉冲执行 08 00。',
+        observe: 'PC 回到 00H，程序不断把 KD 送到 8212。',
+        actions: [pulses(6)],
+        done: (s) => s.pc === 0x00,
+      },
+      {
+        title: '改 KD=3CH，重新运行',
+        detail: 'KD 置 3CH，总清后发 8 个脉冲。',
+        observe: '8212 输出变为 3CH，与输入一致。',
+        actions: [{ type: 'kd', value: 0x3c }, { type: 'reset' }, pulses(8)],
+        done: (s) => s.ext.out8212 === 0x3c,
+      },
+    ],
+  },
+  {
+    id: 'lab17',
+    num: 17,
+    title: '大规模集成电路实验三：RISC 处理器',
+    short: 'RISC 处理器',
+    tag: '扩展',
+    duration: '约 12 分钟',
+    goal: '运行 5 指令 RISC 监控程序，把 10H 单元的内容自己相加后送到 0AH，验证 9 个机器周期完成。',
+    theory: [
+      '五条指令：MOV 0000 RS RD、ADD 0001 RS RD、JMP 0010 RS、LOAD 0011 RD + A、STORE 0100 RS + A；寄存器编码 00=R0 01=R1 10=R2 11=AC。',
+      '指令周期（图 3-25）：T1 PC→AR；T2 RAM→IR、PC+1；T3 单周期指令执行（MOV/ADD/JMP）；T4 双周期指令 PC→AR、PC+1；第二周期 T1 RAM→AR、T2 读/写主存。',
+      '监控程序：LOAD R0,(10H); MOV R0,AC; ADD R0+AC→R0; STORE R0,(0AH); LOAD R0,(11H); JMP R0。10H=05H、11H=00H 时结果 0AH 单元=0AH，共 2+1+1+2+2+1=9 个机器周期；实验七同一任务需 34 个周期。',
+    ],
+    notes: ['这是独立于门级模型机的 CPLD 处理器模型：时钟与 RAM 仍由实验箱提供，其余全部由 CPLD 实现。'],
+    preset: [
+      ...manualPreset(),
+      { type: 'riscLoad', program: { ...RISC_PROGRAM, 0x10: 0x05, 0x11: 0x00 } },
+      { type: 'riscReset' },
+    ],
+    steps: [
+      {
+        title: '向 10H 写入 05H，PC 清零',
+        detail: '监控程序在 00H–09H，10H 单元存放待加倍的数据（05H），11H=00H 是 JMP 的返回地址。',
+        observe: 'PC=00H，RAM[10H]=05H。',
+        actions: [{ type: 'riscLoad', program: { ...RISC_PROGRAM, 0x10: 0x05, 0x11: 0x00 } }, { type: 'riscReset' }],
+        done: (s) => s.risc.pc === 0 && s.risc.ram[0x10] === 0x05,
+      },
+      {
+        title: 'LOAD R0,(10H)：2 个机器周期',
+        detail: '第一周期取操作码 30H，第二周期取地址 10H 并读主存到 R0。',
+        observe: 'R0=05H，PC=02H，cycles=2。',
+        actions: [{ type: 'riscStep', count: 2 }],
+        done: (s) => s.risc.regs[0] === 0x05 && s.risc.cycles === 2 && s.risc.pc === 0x02,
+      },
+      {
+        title: 'MOV R0,AC：1 个机器周期',
+        detail: '02H 处 03H = 0000 00 11：R0→AC。',
+        observe: 'AC=R0=05H，cycles=3。',
+        actions: [{ type: 'riscStep', count: 1 }],
+        done: (s) => s.risc.regs[3] === 0x05 && s.risc.cycles === 3,
+      },
+      {
+        title: 'ADD R0+AC→R0：1 个机器周期',
+        detail: '03H 处 10H = 0001 00 00：R0←R0+AC。',
+        observe: 'R0=0AH，cycles=4。',
+        actions: [{ type: 'riscStep', count: 1 }],
+        done: (s) => s.risc.regs[0] === 0x0a && s.risc.cycles === 4,
+      },
+      {
+        title: 'STORE R0,(0AH)：2 个机器周期',
+        detail: '04H 处 40H/05H 0AH：把 R0 写入 0AH 单元。',
+        observe: 'RAM[0AH]=0AH，cycles=6。',
+        actions: [{ type: 'riscStep', count: 2 }],
+        done: (s) => s.risc.ram[0x0a] === 0x0a && s.risc.cycles === 6,
+      },
+      {
+        title: 'LOAD R0,(11H)：2 个机器周期',
+        detail: '06H 处 30H/07H 11H：读入 11H 单元（00H）。',
+        observe: 'R0=00H，cycles=8。',
+        actions: [{ type: 'riscStep', count: 2 }],
+        done: (s) => s.risc.regs[0] === 0x00 && s.risc.cycles === 8,
+      },
+      {
+        title: 'JMP R0：1 个机器周期，回到 00H',
+        detail: '08H 处 20H 10H（RS=00 即 R0）：PC←R0=00H。',
+        observe: 'PC=00H，cycles=9 —— 整个监控程序 9 个机器周期。',
+        actions: [{ type: 'riscStep', count: 1 }],
+        done: (s) => s.risc.pc === 0 && s.risc.cycles === 9,
+      },
+    ],
+  },
+]
+LABS.push(...EXTENSION_LABS)
 
 export const SANDBOX_LAB: Lab = {
   id: 'sandbox',

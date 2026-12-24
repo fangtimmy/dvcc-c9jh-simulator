@@ -66,6 +66,7 @@ interface AppState {
   setMicroMode: (value: boolean) => void
   setJa4: (value: boolean) => void
   setCarryHigh: (value: boolean) => void
+  setExtAnalog: (value: number) => void
   toggleMainSwitch: (name: MainSwitch) => void
   pulse: () => void
   resetSystem: () => void
@@ -312,6 +313,27 @@ export const useApp = create<AppState>((set, get) => {
           board.writeRom(action.addr, action.word)
           romChanged = true
           break
+        case 'extChip':
+          board.setExtChip(action.value)
+          break
+        case 'extAnalog':
+          board.setExtAnalog(action.value)
+          break
+        case 'dpWrite':
+          board.dpWrite(action.side, action.addr, action.value)
+          break
+        case 'dpRead':
+          board.dpRead(action.side, action.addr)
+          break
+        case 'riscLoad':
+          board.loadRisc(action.program)
+          break
+        case 'riscReset':
+          board.resetRisc()
+          break
+        case 'riscStep':
+          board.stepRisc(action.count)
+          break
       }
     }
     // Startup applies the last lab's wiring before restoring the user's ROM.
@@ -469,6 +491,10 @@ export const useApp = create<AppState>((set, get) => {
     },
     setCarryHigh: (value) => {
       board.setCarryHigh(value)
+      sync(set, get)
+    },
+    setExtAnalog: (value) => {
+      board.setExtAnalog(value)
       sync(set, get)
     },
     toggleMainSwitch: (name) => {
