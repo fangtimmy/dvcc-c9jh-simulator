@@ -17,7 +17,8 @@ Python 工具（仅用于透视校正测绘、生成矢量底板与核对，不�
 
 - **全矢量拟物实验台**：2200×1620 正交面板由 SVG 重绘（蓝油 PCB、90+ 器件封装、走线、排针与 600+ 条丝印位号/标线），开关、LED、七段管与桌面控制台全部由矢量/DOM 绘制并实时响应网表状态；支持滚轮缩放、拖拽平移与实体控制台。
 - **物理工具台**。按 H 打开指导书，数字键 1–9 选择引导实验。按 C 打开示波器查看网表跳变、芯片引脚、执行记录和内存，按 M 打开 28C16 微程序编程器。空格发单脉冲，R 切换连续运行。
-- **模型机**。实验一至七按课程版内容设计。实验八、九为教学重建，可逐拍观察工作寄存器、移位寄存器、条件分支和输出。实验八循环左移 B5H 得 6BH，实验九经两轮输入验证条件转移，最终输出 0AH。
+- **模型机**。实验一至九按课程版内容设计。实验八、九可逐拍观察工作寄存器、移位寄存器、条件分支和输出（B5H 循环左移得 6BH；复杂模型机经两轮输入验证条件转移输出 0AH）。
+- **扩展实验（十至十七）**：`8255` 并行口（CIN/COUT 微码，表 3-10）、`8253` 定时/计数器（方式 3 方波，表 3-12）、`ADC0809` 采样、`DAC0832` 数模输出、`IDT7132` 双端口 RAM、EPM240 可重构 ALU（手册 VHDL）、CPLD 8212 并行输出口（表 3-14）与五指令 RISC 处理器（LOAD/MOV/ADD/STORE/JMP，9 个机器周期完成监控程序）。各芯片模型在 `src/sim/extensions.ts`、`src/sim/risc.ts`，项目卡在 `docs/manuals/C9JH2014.6/`。
 - **程序文件**。HEX 按 24 位字读写控存。TXT 和 DVC 用 `$M`、`$P` 分别读写控存和主存，导入前检查地址、位宽和重复记录。编程器提供表 3-6 原表与 WE 修订版。[格式与上机验证](docs/research/actionable-spec.md)
 
 ## 仿真内核
@@ -35,19 +36,20 @@ Python 工具（仅用于透视校正测绘、生成矢量底板与核对，不�
   - `GAL16V8` / 74LS157 / 门电路：字段译码、微地址形成、手控/微控切换、时钟门控与进位反馈。
 - `src/sim/board.ts` 连接 50 个器件、365 条网络。T1–T4 每相 160 ns，µPC 时钟经两级 74LS04 延迟 40 ns，解决 T4 同沿的 IR→P(1) 竞争。
 - `src/sim/microcode.ts` 和 `src/sim/modelPrograms.ts` 定义 24 位微指令、两种译码、实验七监控程序与扩展教学程序。
+- `src/sim/board.ts` 的扩展区缓冲（U70）在 dvcc 微控 `B1B0=10` 时接管端口读写：`WE=0` 由外设驱动内部总线，`WE=1` 在 T4 写端口；`src/sim/extensions.ts` 给出 8255/8253/ADC0809/DAC0832/IDT7132/8212/EPM240 行为模型。
 
 ## 指导书和测绘资料
 
-课程版目录列出 17 项实验，正文到实验七。仓库另收录同系列 C8JH 指导书和第三方仿真软件手册。C9JH 的 115 页版本已核对公开预览，实验八至十七的完整正文仍待补充。[课程版 Word](docs/manuals/计组实验指导书.docx) · [C8JH 指导书](docs/manuals/C8JH-实验指导书.pdf) · [仿真软件手册](docs/manuals/DvccSimulationEnvironment/dvcc%20使用手册.pdf)
+课程版目录列出 17 项实验，正文到实验七。仓库已存档道客巴巴 118 页全本《组成原理实验箱 C9JH2014.6》：逆向解压 .ebt 后按 SWF 标签重建为单文件矢量 PDF（118 页，字形轮廓与电路图均为矢量，原始位图内嵌），并附 Vision OCR 全文、页码对照与人工核对过的实验十至十七教学数据卡；原站前端“复制”与文本层都只返回问号占位符，原厂 DOC 未公开下载。[全本矢量 PDF](docs/manuals/C9JH2014.6/C9JH2014.6.pdf) · [全本说明](docs/manuals/C9JH2014.6/README.md) · [课程版 Word](docs/manuals/计组实验指导书.docx) · [C8JH 指导书](docs/manuals/C8JH-实验指导书.pdf) · [仿真软件手册](docs/manuals/DvccSimulationEnvironment/dvcc%20使用手册.pdf)
 
 7 张实物照片按原文件名保存在本地 `docs/photos/`。照片只用于测绘，重新生成底板所需的坐标已保存在脚本中。[资料来源](docs/research/dvcc-2012-original-sources.md) · [实验覆盖对照](docs/research/experiment-map.md) · [正交测绘说明](public/skeuo/README.md)
 
 ## 目录
 
 ```
-src/sim/          仿真内核、芯片模型、实验箱网表、微指令编解码 + 测试
+src/sim/          仿真内核、芯片模型、实验箱网表、微指令编解码、扩展外设与 RISC 模型 + 测试
 src/skeuo/        全矢量 / DOM 2.5D 拟物界面、缩放相机、纸质手册、示波器与编程器
-src/labs.ts       9 个引导实验的预设、步骤动作与实测判据
+src/labs.ts       17 个引导实验 + 自由实验台的预设、步骤动作与实测判据
 src/store.ts      Zustand 状态与动作 DSL（拨开关 / 置数 / 脉冲 / 运行）
 public/skeuo/     矢量底板 vector-panel.svg、正交标定 map.json / layout.json
 tools/            透视校正测绘与矢量底板生成脚本（uv）
