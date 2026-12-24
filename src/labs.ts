@@ -1,0 +1,571 @@
+import type { BoardSnapshot, MainSwitch, ProgMode, RunControl, RunMode } from './sim/board'
+import { SAMPLE_WORD, MONITOR_PROGRAM } from './sim/microcode'
+
+export type LabAction =
+  | { type: 'reset' }
+  | { type: 'main'; name: MainSwitch; value: 0 | 1 }
+  | { type: 'lddr3'; value: 0 | 1 }
+  | { type: 'lddr4'; value: 0 | 1 }
+  | { type: 'kd'; value: number }
+  | { type: 'ua'; value: number }
+  | { type: 'mk'; value: number }
+  | { type: 'swc'; value: 0 | 1 }
+  | { type: 'swa'; value: 0 | 1 }
+  | { type: 'prog'; value: ProgMode }
+  | { type: 'runMode'; value: RunMode }
+  | { type: 'runControl'; value: RunControl }
+  | { type: 'micro'; value: boolean }
+  | { type: 'ja4'; value: boolean }
+  | { type: 'carryHigh'; value: boolean }
+  | { type: 'pulse' }
+  | { type: 'pulses'; count: number }
+  | { type: 'ram'; program: Record<number, number> }
+  | { type: 'ramClear' }
+  | { type: 'romDefault' }
+  | { type: 'rom'; addr: number; word: number }
+  | { type: 'runUntilOutput'; max?: number }
+
+export interface LabStep {
+  title: string
+  detail: string
+  observe?: string
+  actions: LabAction[]
+  done: (s: BoardSnapshot) => boolean
+}
+
+export interface Lab {
+  id: string
+  num: number | null
+  title: string
+  short: string
+  tag: '手控' | '微程序' | '整机' | '自由'
+  duration: string
+  goal: string
+  theory: string[]
+  notes?: string[]
+  preset: LabAction[]
+  steps: LabStep[]
+}
+
+const m = (name: MainSwitch, value: 0 | 1): LabAction => ({ type: 'main', name, value })
+const pulse: LabAction = { type: 'pulse' }
+const pulses = (count: number): LabAction => ({ type: 'pulses', count })
+const mainReset = [
+  m('LDPC', 0),
+  m('PCB', 1),
+  m('WE', 0),
+  m('CE', 1),
+  m('LOAD', 0),
+  m('LDAR', 0),
+  m('SWB', 1),
+  m('AR', 1),
+  m('LDDR2', 0),
+  m('LDDR1', 0),
+  m('299B', 1),
+  m('ALUB', 1),
+] as LabAction[]
+
+const manualPreset = (overrides: Partial<Record<MainSwitch, 0 | 1>> = {}): LabAction[] => [
+  ...mainReset.map((a) => (a.type === 'main' && overrides[a.name] !== undefined ? m(a.name, overrides[a.name]!) : a)),
+  { type: 'lddr3', value: 0 },
+  { type: 'lddr4', value: 0 },
+  { type: 'kd', value: 0 },
+  { type: 'ua', value: 0 },
+  { type: 'swc', value: 0 },
+  { type: 'swa', value: 0 },
+  { type: 'prog', value: 'run' },
+  { type: 'runMode', value: 'single' },
+  { type: 'runControl', value: 'run' },
+  { type: 'micro', value: false },
+  { type: 'ja4', value: false },
+  { type: 'carryHigh', value: false },
+  { type: 'ramClear' },
+  { type: 'reset' },
+]
+
+export const LABS: Lab[] = [
+  {
+    id: 'lab1',
+    num: 1,
+    title: '8 位算术逻辑运算',
+    short: 'ALU 8 位',
+    tag: '手控',
+    duration: '约 8 分钟',
+    goal: '掌握运算器数据通路，验证两片 74LS181 构成的 8 位 ALU 的组合功能。',
+    theory: [
+      'KD7–0 经 U51（74LS245）送到内部总线 BUSD0–7，再分别锁存入 U29（DR1）和 U30（DR2）。',
+      'U31/U32 两片 74LS181 组成 8 位 ALU：低四位 U31 的 CN4 接高四位 U32 的 CN。F 经 U33（74LS245）送回总线。',
+      'UA5–UA0 手动用作 S3 S2 S1 S0 M CN 六个功能开关；ALUB=0 打开 ALU 输出门，SWB=0 打开开关输入门。',
+    ],
+    notes: [
+      'ALUB、SWB 为低电平使能：开关拨 0 才“接通”。',
+      '手控时 AR 必须置 1，否则 T4 会把进位锁进 CY。',
+      '本机把每一条微命令都走完整 T1–T4 时序，单脉冲按钮就是启动运行一次。',
+    ],
+    preset: manualPreset(),
+    steps: [
+      {
+        title: '准备并置入 KD=35H',
+        detail: '确认 ALUB=1（ALU 高阻）、AR=1；KD 开关置 35H。SWB=0 打开 U51，LDDR1=1 选通 DR1。',
+        observe: '总线指示灯 LZD7–0 应显示 0011 0101。',
+        actions: [m('ALUB', 1), m('AR', 1), m('SWB', 0), m('LDDR1', 1), m('LDDR2', 0), { type: 'kd', value: 0x35 }, { type: 'ua', value: 0 }],
+        done: (s) => s.kd === 0x35 && s.main.SWB === 0 && s.main.LDDR1 === 1 && s.main.ALUB === 1 && s.busLow.value === 0x35 && !s.drivers.conflict,
+      },
+      {
+        title: 'T4 脉冲把 35H 锁入 DR1',
+        detail: '按一次「单脉冲」。CLK_DR1 = T4 · LDDR1，74LS273 在 T4 上升沿把总线上的 35H 锁入 Q 端。',
+        observe: 'DR1 = 35H。因为 LDDR2=0，DR2 不变。',
+        actions: [pulse],
+        done: (s) => s.dr1 === 0x35 && s.dr2 === 0,
+      },
+      {
+        title: 'KD=48H，改选 DR2 并置数',
+        detail: 'KD 置 48H；LDDR1=0、LDDR2=1，再按一次脉冲。',
+        observe: 'DR2 = 48H；DR1 仍为 35H。',
+        actions: [{ type: 'kd', value: 0x48 }, m('LDDR1', 0), m('LDDR2', 1), pulse],
+        done: (s) => s.dr1 === 0x35 && s.dr2 === 0x48,
+      },
+      {
+        title: '切到 ALU：S=1001、M=0、CN=1 → A 加 B',
+        detail: 'SWB=1 关闭输入，ALUB=0 打开 ALU 输出，LDDR1=LDDR2=0。UA5–UA0 拨 100101（S3 S2 S1 S0 M CN）。',
+        observe: '组合逻辑直接出结果：LZD7–0 = 0111 1101（7DH）＝ 35H + 48H。',
+        actions: [m('SWB', 1), m('ALUB', 0), m('LDDR2', 0), { type: 'ua', value: 0b100101 }],
+        done: (s) => s.busLow.value === 0x7d && s.drivers.alu && s.ua === 0b100101,
+      },
+      {
+        title: '验证逻辑功能 A：F = A',
+        detail: '保持 SWB=1、ALUB=0，把 UA5–UA0 拨为 111111（S=1111，M=1）。',
+        observe: '总线显示 DR1 = 35H，说明 74LS181 的逻辑功能 F=A 正确。',
+        actions: [{ type: 'ua', value: 0b111111 }],
+        done: (s) => s.busLow.value === 0x35 && s.drivers.alu,
+      },
+      {
+        title: '验证逻辑功能 B：F = B',
+        detail: '把 UA5–UA0 拨为 101011（S=1010，M=1）。',
+        observe: '总线显示 DR2 = 48H，逻辑功能 F=B 正确。',
+        actions: [{ type: 'ua', value: 0b101011 }],
+        done: (s) => s.busLow.value === 0x48 && s.drivers.alu,
+      },
+    ],
+  },
+  {
+    id: 'lab2',
+    num: 2,
+    title: '带进位控制的 8 位运算',
+    short: '进位 / CY',
+    tag: '手控',
+    duration: '约 10 分钟',
+    goal: '验证进位锁存器 74LS74 的作用，观察 CY 如何回馈到 ALU 的进位输入。',
+    theory: [
+      'U32（高四位 74LS181）的 CN4 经反相后送 74LS74（U43）的 D；CLK_CY = T4 · AR_EN，AR 开关为 0 时允许在 T4 锁存进位。',
+      '进位回馈：CN_ALU = CN · ( /AR_EN + /CY )。所以 AR=0 时，一旦 CY=1，CN 开关将被 CY 屏蔽，进位输入保持有效。',
+      '清零 CY 的方法：S=0000、M=0、CN=1 时 ALU 执行 A+1；只要 DR1≠FFH 就不会再产生进位，T4 便把 CY 清 0。',
+    ],
+    notes: ['指导书把 CN 的 0/1 写得较绕；按真实 74LS181 引脚：CN=1 无进位，CN=0 有进位。', '本实验使用 55H 与 AAH，正好覆盖“和为零且进位”的边界。'],
+    preset: manualPreset(),
+    steps: [
+      {
+        title: '置 DR1=55H，DR2=AAH',
+        detail: 'ALUB=1、AR=1、SWB=0。先 KD=55H、LDDR1=1 按一次脉冲；再 KD=AAH、LDDR1=0、LDDR2=1 按一次脉冲；最后断开两个 LDDR。',
+        observe: 'DR1=55H，DR2=AAH，CY 仍为 0。',
+        actions: [
+          m('CE', 1), m('ALUB', 1), m('AR', 1), m('SWB', 0), m('LDDR1', 1), m('LDDR2', 0), { type: 'kd', value: 0x55 }, pulse,
+          m('LDDR1', 0), m('LDDR2', 1), { type: 'kd', value: 0xaa }, pulse, m('LDDR2', 0),
+        ],
+        done: (s) => s.dr1 === 0x55 && s.dr2 === 0xaa && s.cy === 0,
+      },
+      {
+        title: '进入进位模式并清 CY',
+        detail: 'SWB=1、ALUB=0、AR=0；UA5–UA0 拨 000001（S=0000，M=0，CN=1），按一次脉冲。AR=0 使能 CY 时钟。',
+        observe: 'ALU 执行 55H+0+1=56H 不产生进位，T4 把 CY 锁为 0；随后反馈释放，总线回到 55H。',
+        actions: [m('SWB', 1), m('ALUB', 0), m('AR', 0), { type: 'ua', value: 0b000001 }, pulse],
+        done: (s) => s.cy === 0 && s.busLow.value === 0x55 && s.main.AR === 0,
+      },
+      {
+        title: 'CN=0 做 55H + AAH + 1，并锁存进位',
+        detail: 'UA5–UA0 拨 100100（S=1001，M=0，CN=0），此时 ALU 组合输出 00H 且 CN4 有效；按一次脉冲把进位锁入 CY。',
+        observe: 'LZD7–0 全灭（ALU=00H）；CY 灯亮，表示 55H+AAH+1 = 100H。',
+        actions: [{ type: 'ua', value: 0b100100 }, pulse],
+        done: (s) => s.cy === 1 && s.busLow.value === 0x00,
+      },
+      {
+        title: 'CY 回馈验证：把 CN 拨回 1，结果仍是 00H',
+        detail: 'UA5–UA0 改为 100101（S=1001，M=0，CN=1）。由于 CY=1 且 AR=0，进位输入被 CY 强制有效；按一次脉冲 CY 保持为 1。',
+        observe: '虽然 CN 开关是 1，ALU 仍算 55H+AAH+1=00H，CY=1 —— 这就是带进位反馈。',
+        actions: [{ type: 'ua', value: 0b100101 }, pulse],
+        done: (s) => s.cy === 1 && s.busLow.value === 0x00 && s.ua === 0b100101,
+      },
+      {
+        title: '再次清除 CY',
+        detail: 'UA5–UA0 拨回 000001（S=0000，M=0，CN=1）。此时 CY=1 先使 ALU 算 55H+1=56H，不产生进位；按一次脉冲 CY 被清 0。',
+        observe: 'CY 灯灭。随后进位反馈失效，总线显示 55H。',
+        actions: [{ type: 'ua', value: 0b000001 }, pulse],
+        done: (s) => s.cy === 0 && s.busLow.value === 0x55,
+      },
+    ],
+  },
+  {
+    id: 'lab3',
+    num: 3,
+    title: '16 位算术逻辑运算',
+    short: 'ALU 16 位',
+    tag: '手控',
+    duration: '约 10 分钟',
+    goal: '掌握四片 74LS181 并/串构成 16 位 ALU 的数据通路，验证字节间进位。',
+    theory: [
+      '高 8 位 ALU（U31′/U32′）的 A、B 输入来自 DR3、DR4；低 8 位结果仍在 BUSD0–7 显示，高 8 位结果经 U33′ 送到 KBUS0–7（LZD8–15）。',
+      '四个 74LS273 的输入都并接在 8 位内部总线上，所以 16 位操作数要分四次、每次 8 位用 KD 开关置入。',
+      '低字节 U32 的 CN4 直接作为高字节 U31′ 的 CN 输入（ZI2/CN4 短路片）；高字节 U32′ 的 CN4 是 16 位最终进位，可经 AR=0 锁入 CY。',
+    ],
+    preset: [...manualPreset(), { type: 'carryHigh', value: true }],
+    steps: [
+      {
+        title: '低字节置数：DR1=FFH，DR2=01H',
+        detail: 'ALUB=1、SWB=0。KD=FFH，LDDR1=1 按一次脉冲；KD=01H，LDDR1=0、LDDR2=1 再按一次脉冲；然后 LDDR2=0。',
+        observe: 'DR1=FFH、DR2=01H。',
+        actions: [
+          m('AR', 1), m('CE', 1), m('ALUB', 1), m('SWB', 0), m('LDDR1', 1), m('LDDR2', 0), { type: 'lddr3', value: 0 }, { type: 'lddr4', value: 0 }, { type: 'kd', value: 0xff }, pulse,
+          m('LDDR1', 0), m('LDDR2', 1), { type: 'kd', value: 0x01 }, pulse, m('LDDR2', 0),
+        ],
+        done: (s) => s.dr1 === 0xff && s.dr2 === 0x01,
+      },
+      {
+        title: '高字节置数：DR3=12H，DR4=56H',
+        detail: '高 8 位用高位模块上的 LDDR3、LDDR4 开关：KD=12H、LDDR3=1 按一次脉冲；KD=56H、LDDR3=0、LDDR4=1 再按一次脉冲；最后关掉 LDDR4。',
+        observe: 'DR3=12H、DR4=56H，16 位操作数 A=12FFH，B=5601H。',
+        actions: [
+          { type: 'lddr3', value: 1 }, { type: 'kd', value: 0x12 }, pulse,
+          { type: 'lddr3', value: 0 }, { type: 'lddr4', value: 1 }, { type: 'kd', value: 0x56 }, pulse, { type: 'lddr4', value: 0 },
+        ],
+        done: (s) => s.dr3 === 0x12 && s.dr4 === 0x56 && s.dr1 === 0xff && s.dr2 === 0x01,
+      },
+      {
+        title: '16 位相加：S=1001、M=0、CN=1，观察低/高总线',
+        detail: 'SWB=1、ALUB=0、四个 LDDR=0；UA5–UA0 拨 100101。低字节 CH=1 会经 CN4 级联到高字节。',
+        observe: 'LZD7–0 = 00H，LZD15–8 = 69H → 12FFH + 5601H = 6900H。',
+        actions: [m('SWB', 1), m('ALUB', 0), m('LDDR1', 0), m('LDDR2', 0), { type: 'lddr3', value: 0 }, { type: 'lddr4', value: 0 }, { type: 'ua', value: 0b100101 }],
+        done: (s) => s.busLow.value === 0x00 && s.busHigh.value === 0x69 && s.aluFHigh === 0x69,
+      },
+      {
+        title: '16 位溢出：F0FFH + 1201H，并用 AR=0 锁存最高进位',
+        detail: '先把高字节 DR3 改为 F0H、DR4 改为 12H（SWB=0、ALUB=1 分时置数）；再 SWB=1、ALUB=0、AR=0、UA=100101，按一次脉冲。',
+        observe: '锁存前结果是 10300H（低 00H、高 03H），最高进位 CY=1；T4 锁存后 CY 反馈到低字节 ALU 的 CN，低字节显示变为 01H —— 这是进位反馈门的真实效果。',
+        actions: [
+          m('SWB', 0), m('ALUB', 1), m('LDDR1', 0), m('LDDR2', 0),
+          { type: 'lddr3', value: 1 }, { type: 'kd', value: 0xf0 }, pulse,
+          { type: 'lddr3', value: 0 }, { type: 'lddr4', value: 1 }, { type: 'kd', value: 0x12 }, pulse, { type: 'lddr4', value: 0 },
+          m('SWB', 1), m('ALUB', 0), m('AR', 0), { type: 'ua', value: 0b100101 }, pulse,
+        ],
+        done: (s) => s.cy === 1 && s.busHigh.value === 0x03 && s.busLow.value === 0x01,
+      },
+    ],
+  },
+  {
+    id: 'lab4',
+    num: 4,
+    title: '移位运算器',
+    short: '74LS299',
+    tag: '手控',
+    duration: '约 8 分钟',
+    goal: '验证 74LS299 的并行置数、左移、右移与循环移位功能。',
+    theory: [
+      '74LS299（U34）的 8 位 D 输入接内部总线，Q 输出经 U35（74LS245）送回总线。SWB=1、ALUB=1、299B=0 且 JA4 接通时，只有移位寄存器驱动总线。',
+      '控制门 U36 把 UA3=S1、UA2=S0、UA1=M 组合后送入 299：S1S0=11 置数；S1S0=01 移位（M=0 左移、M=1 右移）；S1S0=10 循环移位；S1S0=00 保持。',
+      '置数时先令 299B=1 关断 299 输出，避免和 KD 开关三态门在总线上“打架”；置完再令 SWB=1、299B=0 观察结果。',
+    ],
+    notes: ['左移指数值向高位移动（Q0→Q7，低位补 0）；右移指 Q7→Q0，高位补 0。', '如果你按指导书接线时看到总线冲突灯亮，检查是否同时导通了 SWB 与 299 输出。'],
+    preset: [...manualPreset({ SWB: 1, '299B': 1, ALUB: 1 }), { type: 'ja4', value: true }],
+    steps: [
+      {
+        title: 'KD=B5H，并行置入 74LS299',
+        detail: 'SWB=0 开输入，299B=1 关 299 输出，ALUB=1 关 ALU；UA5–UA0 拨 001100（S1=1,S0=1,M=0）。按一次脉冲，299 在 T4 锁存总线。',
+        observe: '此时总线由 KD 驱动显示 B5H；移位寄存器内部 Q = B5H。',
+        actions: [m('ALUB', 1), m('SWB', 0), m('299B', 1), { type: 'kd', value: 0xb5 }, { type: 'ua', value: 0b001100 }, pulse],
+        done: (s) => s.shift === 0xb5,
+      },
+      {
+        title: '关输入、开 299 输出，总线上显示 B5H',
+        detail: 'SWB=1、299B=0。U35 的 /OE 变为 0，Q7–0 经 74LS245 驱动 BUSD0–7。',
+        observe: 'LZD7–0 = 1011 0101（B5H），总线驱动器指示只有 “移位寄存器”。',
+        actions: [m('SWB', 1), m('299B', 0)],
+        done: (s) => s.busLow.value === 0xb5 && s.drivers.shift && s.main['299B'] === 0,
+      },
+      {
+        title: '左移一位：S1S0=01，M=0',
+        detail: 'UA5–UA0 拨 000100，按一次脉冲。',
+        observe: 'B5H << 1 = 6AH，总线同步显示 6AH。',
+        actions: [{ type: 'ua', value: 0b000100 }, pulse],
+        done: (s) => s.shift === 0x6a && s.busLow.value === 0x6a,
+      },
+      {
+        title: '右移一位：S1S0=01，M=1',
+        detail: 'UA5–UA0 拨 000110，按一次脉冲。',
+        observe: '6AH >> 1 = 35H。',
+        actions: [{ type: 'ua', value: 0b000110 }, pulse],
+        done: (s) => s.shift === 0x35 && s.busLow.value === 0x35,
+      },
+      {
+        title: '重装 B5H，再循环左移一位',
+        detail: '先令 SWB=0、299B=1、KD=B5H、UA=001100 并打脉冲重新置数；随后 SWB=1、299B=0、UA=001000（S1S0=10，M=0），再打一次脉冲。',
+        observe: 'B5H 循环左移 = 6BH（最高位 1 回到最低位）。',
+        actions: [
+          m('SWB', 0), m('299B', 1), { type: 'kd', value: 0xb5 }, { type: 'ua', value: 0b001100 }, pulse,
+          m('SWB', 1), m('299B', 0), { type: 'ua', value: 0b001000 }, pulse,
+        ],
+        done: (s) => s.shift === 0x6b && s.busLow.value === 0x6b,
+      },
+    ],
+  },
+  {
+    id: 'lab5',
+    num: 5,
+    title: '存储器读写实验',
+    short: '6264 SRAM',
+    tag: '手控',
+    duration: '约 10 分钟',
+    goal: '掌握 6264 静态 RAM 的地址锁存、写入与读出时序。',
+    theory: [
+      '地址由 74LS273（U37）锁存：D 接内部总线，CLK = T3 · LDAR，输出 A0–A7 接 6264，LAD7–0 显示地址。',
+      '6264 的 /CS1 = CE 开关（0 选中），/WE = /(WE · T3)，/OE 接地。CE=0、WE=0 时数据输出驱动总线；CE=0、WE=1 时 T3 脉冲在 /WE 上升沿写入。',
+      '因为高位地址 A8–A12 接地，实际可用容量为 256 字节。',
+    ],
+    notes: ['教材中把写信号写成 W/R′，本面板丝印为 WE：本机约定 WE=1 写、WE=0 读。', '写数据时 SWB 保持 0，数据由 KD 直接上总线；读出时 SWB=1，避免和 6264 争总线。'],
+    preset: manualPreset({ SWB: 0, CE: 1, WE: 0, LDAR: 0, ALUB: 1 }),
+    steps: [
+      {
+        title: '把地址 00H 送入 AR',
+        detail: 'KD=00H，SWB=0，CE=1，WE=0，LDAR=1；按一次脉冲。T3 上升沿把地址锁进 U37。',
+        observe: '地址灯 LAD7–0 全灭；AR=00H。',
+        actions: [m('ALUB', 1), m('SWB', 0), m('CE', 1), m('WE', 0), { type: 'kd', value: 0x00 }, m('LDAR', 1), pulse],
+        done: (s) => s.ar === 0x00 && s.main.LDAR === 1,
+      },
+      {
+        title: '向 00H 单元写入 11H',
+        detail: 'LDAR=0；KD=11H，SWB=0，CE=0 选中芯片，WE=1 准备写；按一次脉冲。T3 期间 /WE 被拉低，T3 结束时上升沿把 11H 写入。',
+        observe: '6264 的存储单元 [00H] 变为 11H；总线仍显示 KD 的 11H。',
+        actions: [m('LDAR', 0), m('SWB', 0), m('CE', 0), m('WE', 1), { type: 'kd', value: 0x11 }, pulse],
+        done: (s) => s.ram[0x00] === 0x11 && s.ar === 0x00,
+      },
+      {
+        title: '读出 00H 单元',
+        detail: '先按读地址流程：KD=00H、CE=1、WE=0、SWB=0、LDAR=1 打一次脉冲；再令 LDAR=0、SWB=1、CE=0、WE=0。',
+        observe: 'CE=0 且 WE=0 时 6264 输出驱动总线，LZD7–0 显示 0001 0001（11H）。',
+        actions: [
+          m('SWB', 0), m('CE', 1), m('WE', 0), m('LDAR', 1), { type: 'kd', value: 0x00 }, pulse,
+          m('LDAR', 0), m('SWB', 1), m('CE', 0), m('WE', 0),
+        ],
+        done: (s) => s.busLow.value === 0x11 && s.drivers.ram && s.ar === 0x00,
+      },
+      {
+        title: '把地址 0BH 送入 AR',
+        detail: 'SWB=0、CE=1、WE=0、LDAR=1，KD=0BH，按一次脉冲。',
+        observe: 'LAD7–0 显示 0000 1011；AR=0BH。',
+        actions: [m('SWB', 0), m('CE', 1), m('WE', 0), m('LDAR', 1), { type: 'kd', value: 0x0b }, pulse],
+        done: (s) => s.ar === 0x0b && s.ram[0x00] === 0x11,
+      },
+      {
+        title: '向 0BH 单元写入 2AH',
+        detail: 'LDAR=0，KD=2AH，SWB=0，CE=0，WE=1，按一次脉冲。',
+        observe: '[0BH] = 2AH。',
+        actions: [m('LDAR', 0), m('SWB', 0), m('CE', 0), m('WE', 1), { type: 'kd', value: 0x2a }, pulse],
+        done: (s) => s.ram[0x0b] === 0x2a,
+      },
+      {
+        title: '读出 0BH 单元验证 2AH',
+        detail: 'KD=0BH、SWB=0、CE=1、WE=0、LDAR=1 打脉冲锁地址；随后 LDAR=0、SWB=1、CE=0、WE=0 读。',
+        observe: '总线显示 0010 1010（2AH），与写入值一致。',
+        actions: [
+          m('SWB', 0), m('CE', 1), m('WE', 0), m('LDAR', 1), { type: 'kd', value: 0x0b }, pulse,
+          m('LDAR', 0), m('SWB', 1), m('CE', 0), m('WE', 0),
+        ],
+        done: (s) => s.busLow.value === 0x2a && s.drivers.ram && s.ar === 0x0b,
+      },
+    ],
+  },
+  {
+    id: 'lab6',
+    num: 6,
+    title: '微程序控制器',
+    short: 'µROM / 单步',
+    tag: '微程序',
+    duration: '约 12 分钟',
+    goal: '掌握 28C16 控制存储器的写入/读出，理解 24 位微指令格式、µPC 时序与 P(1)/P(4) 分支。',
+    theory: [
+      '24 位微指令：S3 S2 S1 S0 M CN WE B1 B0（9 位直接控制）＋ A 字段（3 位，目的锁存器）＋ B 字段（3 位，总线源）＋ C 字段（3 位，测试/PC/进位）＋ UA5–0（6 位后续微地址）。',
+      'JA6=微控时控制信号由微指令译码产生；编程开关置“写”时，UA5–0 选 EEPROM 地址，MK24–1 给 24 位数据，按启动运行在 T4 写入选中的 28C16。',
+      '置“读”时，UA 选地址，T2 把 EEPROM 输出锁入微命令寄存器 U23/U24/U28，LMD24–1 显示读出的微指令。置“运行”时，T2 从 ROM[µPC] 取微指令，T4 执行并由 U30G 形成下一 µPC。',
+    ],
+    notes: ['表中 S 位次序为 S3 S2 S1 S0；UA5–UA0 对应 S3 S2 S1 S0 M CN（手控时）。', '指导书表 3-6 的 A/B/C 位号与 24 位总宽存在冲突，本仿真采用 9+3+3+3+6 布局，所有译码在“微程序”工作台与“电路与信号”中可见。'],
+    preset: [
+      ...mainReset,
+      { type: 'lddr3', value: 0 }, { type: 'lddr4', value: 0 },
+      { type: 'kd', value: 0 }, { type: 'ua', value: 0 }, { type: 'mk', value: 0 },
+      { type: 'swc', value: 0 }, { type: 'swa', value: 0 },
+      { type: 'prog', value: 'run' }, { type: 'runMode', value: 'single' }, { type: 'runControl', value: 'run' },
+      { type: 'micro', value: true }, { type: 'ja4', value: false }, { type: 'carryHigh', value: false },
+      { type: 'ramClear' }, { type: 'ram', program: { 0x00: 0x11, 0x01: 0x22 } },
+      { type: 'romDefault' }, { type: 'reset' },
+    ],
+    steps: [
+      {
+        title: '写微程序：UA=14H，MK=示例字，编程=写',
+        detail: '把编程开关置「写」、运行方式「单步」、运行控制「运行」；UA 开关置 14H，24 位 MK 开关置示例字（见右侧位栏）。按一次启动运行。',
+        observe: '28C16 在 T4 把 MK24–1 写入地址 14H；µPC 不前进。',
+        actions: [{ type: 'prog', value: 'write' }, { type: 'runMode', value: 'single' }, { type: 'runControl', value: 'run' }, { type: 'ua', value: 0x14 }, { type: 'mk', value: SAMPLE_WORD }, pulse],
+        done: (s) => s.rom[0x14] === SAMPLE_WORD,
+      },
+      {
+        title: '读微程序：编程=读，按启动运行',
+        detail: '编程开关拨到「读」，UA 仍为 14H，按一次启动运行。T2 时刻 EEPROM 数据经三态门锁入微命令寄存器。',
+        observe: 'LMD24–1 显示的 24 位与写入的示例字完全一致（右侧 µIR 面板可逐位核对）。',
+        actions: [{ type: 'prog', value: 'read' }, { type: 'ua', value: 0x14 }, pulse],
+        done: (s) => s.mir === SAMPLE_WORD && s.lastExecAddr === 0x14,
+      },
+      {
+        title: '切回运行：SWC=SWA=0 总清，单步执行 00H 控制台命令',
+        detail: '编程=运行，运行方式=单步，运行控制=运行；SWC=0、SWA=0。拨动总清后按一次启动运行。',
+        observe: '00H 的 C 字段为 P(4)：根据 {SWC,SWA}=00 转移到 18H（连续读内存微程序入口）。',
+        actions: [{ type: 'prog', value: 'run' }, { type: 'runMode', value: 'single' }, { type: 'runControl', value: 'run' }, { type: 'swc', value: 0 }, { type: 'swa', value: 0 }, { type: 'reset' }, pulse],
+        done: (s) => s.upc === 0x18 && s.lastExecAddr === 0x00,
+      },
+      {
+        title: '单步两次：送地址并读 RAM[00H] → DR1',
+        detail: '再按两次启动运行：18H 执行 PC→AR、PC+1；19H 执行 RAM→BUS、BUS→DR1。',
+        observe: 'AR=00H，PC=01H，DR1=11H，µPC=1AH。',
+        actions: [pulses(2)],
+        done: (s) => s.upc === 0x1a && s.dr1 === 0x11 && s.ar === 0x00 && s.pc === 0x01,
+      },
+      {
+        title: '单步一次：DR1 经 ALU 直通送输出锁存',
+        detail: '按一次启动运行执行 1AH：B 字段选 ALU→BUS，B1B0=00 让 ALU 取 DR1 直通，A 字段 LOAD 把结果锁入 U53。',
+        observe: '两位数码管显示 11；µPC 回到 18H，循环读下一单元。',
+        actions: [pulse],
+        done: (s) => s.outLatch === 0x11 && s.upc === 0x18,
+      },
+      {
+        title: '连续再读 3 条微指令，观察下一单元',
+        detail: '快速执行 3 个脉冲（18H→19H→1AH）：读 RAM[01H]=22H 并送数码管。',
+        observe: '数码管显示 22；AR=01H，PC=02H，µPC=18H。',
+        actions: [pulses(3)],
+        done: (s) => s.outLatch === 0x22 && s.pc === 0x02,
+      },
+    ],
+  },
+  {
+    id: 'lab7',
+    num: 7,
+    title: '基本模型机设计与实现',
+    short: '模型机整机',
+    tag: '整机',
+    duration: '约 15 分钟',
+    goal: '让 IN、ADD、STA、OUT、JMP 五条机器指令在真实门级硬件上自动取指、译码、执行并循环。',
+    theory: [
+      '监控程序：00H IN（KD→R0）；01H 10H / 02H 0AH → ADD [0AH]；03H 20H / 04H 0BH → STA [0BH]；05H 30H / 06H 0BH → OUT [0BH]；07H 40H / 08H 00H → JMP 00H；[0AH]=05H 为自定义加数，[0BH] 存结果。',
+      'P(1) 用 IR7–IR4 五路分支：0→IN(09H)，1→ADD(03H)，2→STA(0AH)，3→OUT(0DH)，4→JMP(11H)。P(4) 用 SWC/SWA：00 读内存、01 写内存、11 运行程序。',
+      '整机数据通路全部由真实器件组成：DR1/DR2(U29/U30)→U31/U32(74LS181)→U33(74LS245)→BUS；RAM 为 U52(6264)；指令寄存器 U20；R0 U21；PC 为 U39/U40(74LS161)；输出锁存 U53 驱动数码管。',
+    ],
+    notes: ['启动前请确认：编程开关=运行，运行控制=运行，SWC=SWA=1。', '结果 = KD 输入值 + [0AH]。默认 [0AH]=05H、KD=03H，所以输出 08H。修改 KD 或 RAM[0AH] 可做不同加法。'],
+    preset: [
+      ...mainReset,
+      { type: 'lddr3', value: 0 }, { type: 'lddr4', value: 0 },
+      { type: 'kd', value: 0 }, { type: 'ua', value: 0 }, { type: 'mk', value: 0 },
+      { type: 'swc', value: 1 }, { type: 'swa', value: 1 },
+      { type: 'prog', value: 'run' }, { type: 'runMode', value: 'single' }, { type: 'runControl', value: 'run' },
+      { type: 'micro', value: true }, { type: 'ja4', value: false }, { type: 'carryHigh', value: false },
+      { type: 'ramClear' }, { type: 'ram', program: MONITOR_PROGRAM },
+      { type: 'romDefault' }, { type: 'reset' },
+    ],
+    steps: [
+      {
+        title: '读监控程序并设置输入 KD=03H',
+        detail: 'RAM 00H–0BH 已装入监控程序。[0AH]=05H 是加数；把数据开关 KD7–0 拨成 0000 0011（03H），作为 IN 指令的外设输入。',
+        observe: '右侧“存储器”面板可核对：00:00 01:10 02:0A 03:20 04:0B 05:30 06:0B 07:40 08:00 09:00 0A:05 0B:00。',
+        actions: [{ type: 'kd', value: 0x03 }],
+        done: (s) => s.kd === 0x03 && s.ram[0x00] === 0x00 && s.ram[0x01] === 0x10 && s.ram[0x0a] === 0x05,
+      },
+      {
+        title: '总清并执行 00H：P(4) 转入取指',
+        detail: '编程=运行、SWC=SWA=1。按「总清」（μPC、PC 清零），再按一次启动运行：00H 微指令做 P(4) 判别，{1,1} 指向 01H。',
+        observe: 'µPC=01H，PC=00H，微地址灯 LuA5–0 显示 000001。',
+        actions: [{ type: 'prog', value: 'run' }, { type: 'runMode', value: 'single' }, { type: 'runControl', value: 'run' }, { type: 'swc', value: 1 }, { type: 'swa', value: 1 }, { type: 'reset' }, pulse],
+        done: (s) => s.upc === 0x01 && s.pc === 0x00 && s.lastExecAddr === 0x00,
+      },
+      {
+        title: '取指（2 个脉冲）：PC→AR，PC+1；RAM→IR；P(1) 译码',
+        detail: '单步两次：01H 把 PC=00H 送 AR 并加 1；02H 读 RAM[00H]=00H 入 IR，并按 IR7–4=0 转向 09H（IN）。',
+        observe: 'IR=00H，PC=01H，AR=00H，µPC=09H。',
+        actions: [pulses(2)],
+        done: (s) => s.upc === 0x09 && s.ir === 0x00 && s.pc === 0x01 && s.ar === 0x00,
+      },
+      {
+        title: '执行 IN：KD → R0',
+        detail: '单步一次：09H 微指令 B 字段选 SW→BUS，A 字段 LDR0 → U21 锁入 R0。',
+        observe: 'R0=03H，µPC 回到 01H 取下一条指令。',
+        actions: [pulse],
+        done: (s) => s.upc === 0x01 && s.r0 === 0x03,
+      },
+      {
+        title: '执行 ADD [0AH]（7 个脉冲）：R0 = 03H + 05H = 08H',
+        detail: '取指 2 步后进入 03H：PC→AR/PC+1 → 读地址码 0AH 入 AR → 读 [0AH]=05H 入 DR2 → R0→DR1 → 74LS181 做 DR1+DR2 并写回 R0。',
+        observe: 'R0=08H，DR2=05H，PC=03H，µPC=01H。',
+        actions: [pulses(7)],
+        done: (s) => s.upc === 0x01 && s.r0 === 0x08 && s.pc === 0x03 && s.dr2 === 0x05,
+      },
+      {
+        title: '执行 STA [0BH]（5 个脉冲）：R0 存入 RAM[0BH]',
+        detail: '取指 2 步（IR=20H → 0AH）；0AH 送 PC→AR/PC+1，0BH 读地址码 0BH 入 AR，0CH 令 ALU 取 R0 直通上总线且 WE=1，T4 写入 6264。',
+        observe: 'RAM[0BH]=08H；PC=05H，µPC=01H。',
+        actions: [pulses(5)],
+        done: (s) => s.upc === 0x01 && s.ram[0x0b] === 0x08 && s.pc === 0x05,
+      },
+      {
+        title: '执行 OUT [0BH]（6 个脉冲）：结果送数码管',
+        detail: '取指 2 步（IR=30H → 0DH）；0DH→0EH 取地址 0BH 入 AR，0FH 读 RAM[0BH]=08H 入 DR1，10H 令 ALU 取 DR1 直通并 LOAD 锁入输出寄存器 U53。',
+        observe: '两位数码管显示 08；PC=07H，µPC=01H。',
+        actions: [pulses(6)],
+        done: (s) => s.outLatch === 0x08 && s.upc === 0x01 && s.pc === 0x07,
+      },
+      {
+        title: '执行 JMP [00H]（5 个脉冲）：回到入口',
+        detail: '取指 2 步（IR=40H → 11H）；11H→12H 取地址码 00H 入 AR，13H 令 B 字段选 RAM→BUS，同时 C 字段 LD_PC 使 74LS161 并行装入 00H。',
+        observe: 'PC=00H，µPC=01H，监控程序将从 IN 重新循环。',
+        actions: [pulses(5)],
+        done: (s) => s.pc === 0x00 && s.upc === 0x01 && s.outLatch === 0x08,
+      },
+      {
+        title: '改为连续运行，观察整机循环',
+        detail: '把「运行方式」拨到「连续」，再点示波器上方的「连续运行」按钮（或按 R）。系统会不断重复 IN→ADD→STA→OUT→JMP；可随时改 KD 观察数码管变化。',
+        observe: '连续运行时，示波器 T1–T4 周期性出现，µPC 在 01H–13H 之间循环；OUT 后数码管保持 08 直到下一次 OUT。',
+        actions: [{ type: 'runMode', value: 'continuous' }, { type: 'runControl', value: 'run' }],
+        done: (s) => s.runMode === 'continuous',
+      },
+    ],
+  },
+]
+
+export const SANDBOX_LAB: Lab = {
+  id: 'sandbox',
+  num: null,
+  title: '自由实验台',
+  short: '自由接线',
+  tag: '自由',
+  duration: '不限时',
+  goal: '所有开关、跳线与微代码都可直接操作。用来验证自己的微程序、加法、存储器程序或故意制造总线冲突。',
+  theory: [
+    '在自由模式里没有自动步骤：拨动面板上的任意开关、KD/UA/MK 位、JA6 与编程开关，右侧实时显示网表寄存器与总线状态。',
+    '“微程序”工作台可以修改 64×24 位控制存储器；修改后立即写入三片 28C16 仿真模型，单步或连续运行都会使用新微码。',
+    '点击“电路与信号”可查看每个芯片的引脚电平、总线三态驱动器以及真实传播延迟下的 T1–T4 波形。',
+  ],
+  notes: ['提示：把 ALUB 与 SWB 同时置 0、KD 与 DR1 数值不同，可以看到总线竞争（X 态）与冲突告警。'],
+  preset: [
+    ...manualPreset({ SWB: 0, ALUB: 1 }),
+    { type: 'ram', program: { 0x00: 0x11, 0x01: 0x22, 0x02: 0x33 } },
+  ],
+  steps: [],
+}
+
+export function getLab(id: string): Lab {
+  return LABS.find((l) => l.id === id) ?? SANDBOX_LAB
+}
+
+export const ALL_LABS: Lab[] = [...LABS, SANDBOX_LAB]
