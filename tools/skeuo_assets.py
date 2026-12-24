@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'public' / 'skeuo'
 SIZE = (2200, 1620)
 MAIN = ('LDPC', 'PCB', 'WE', 'CE', 'LOAD', 'LDAR', 'SWB', 'AR', 'LDDR2', 'LDDR1', '299B', 'ALUB')
+# Original photographs are archived locally under docs/photos/. Only their
+# measured coordinates are required to regenerate the panel.
 REFERENCES = [
     ('IMG20261224195941.jpg', 34, 675, [(306.6, 496.7), (1702.6, 521.6), (1770, 3755.7), (139.8, 3766.6)]),
     ('IMG20261224195944.jpg', 675, 1394, [(637.9, 539.4), (2198.8, 513), (2331.5, 3746.1), (516.1, 3767.2)]),
@@ -169,20 +171,22 @@ def make_layout(mapping):
                                size=float(group.get('font-size'))))
         elif tag == 'use':
             kind = group.get('href').lstrip('#')
+            if kind == 'cap-horizontal':
+                kind, rotation = 'cap', 90
             if kind in ('via', 'cap', 'res', 'transistor', 'screw', 'contact'):
                 parts.append(dict(x=left, y=top, kind=kind, rotation=rotation))
         elif tag == 'g':
             title = group.find('{*}title')
             texts = [element.text for element in group.findall('{*}text')]
             kind = group.get('data-kind')
-            if title is not None and title.text and any(child.get('href') == '#leg' for child in group):
+            pins = sum(child.get('href') in ('#leg', '#leg-side') for child in group)
+            if title is not None and title.text and pins:
                 reference, model = title.text.split(' ', 1)
-                pins = sum(child.get('href') == '#leg' for child in group)
-                socket = next(child for child in group if child.get('fill') == 'url(#socket)')
+                socket = next(child for child in group if child.get('fill', '').startswith('url(#socket'))
                 width = float(socket.get('width'))
                 height = float(socket.get('height'))
                 if rotation == 90:
-                    left, width, height = left - height, height, width
+                    left, width, height = left - float(socket.get('y')) - height, height, width
                 chips.append(dict(ref=reference, kind=model, x=left, y=top, w=width, h=height,
                                   rotation=rotation, pins=pins, package='DIP'))
             elif kind in ('plcc', 'qfp'):

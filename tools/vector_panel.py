@@ -79,6 +79,8 @@ def definitions():
     gradient('nylon', 'ffffef f7f3d6 ece2c7 c6b798 7b7062')
     gradient('paint', '383837 54514c 44433e 393936 262522')
     gradient('ic', '454544 3e3e3b 363735 32322f 2e2e2b', True)
+    gradient('ic-vertical', '2e2e2b 32322f 363735 3e3e3b 454544')
+    gradient('socket-vertical', '5c5b58 282824 242424 151513 090909', True)
     gradient('socket', '5c5b58 282824 242424 151513 090909')
     gradient('blue', '465ea1 2d4991 254284 1b3170')
     gradient('resistor', '3e687c 82c3d7 e9fcff 7eacba 486875', True)
@@ -88,10 +90,19 @@ def definitions():
     emit('''<g id="leg"><rect x="-4" y="-5" width="9" height="14" rx="1.5" fill="#090904"/>
 <rect x="-3.8" y="-5" width="7.6" height="12" rx="1.3" fill="url(#nickel)"/>
 <path d="M-4-3H4V4L3 6H-3L-4 4Z" fill="url(#metal)"/><path d="M-3 0H3" stroke="#fff9de" opacity=".76"/></g>
+<g id="leg-side"><rect x="-4" y="-3" width="8" height="10" rx="1" fill="#100f0d"/>
+<rect x="-3.6" y="-4" width="7.2" height="10" rx=".9" fill="url(#nickel)"/>
+<path d="M-3 -3V5" stroke="#fff9de" stroke-width=".8"/></g>
 <g id="cap"><rect x="-9" y="-20" width="18" height="39" stroke="#efe9dc" stroke-width="1.7" fill="none"/>
 <circle cy="13" r="4" fill="url(#solder)"/><path d="M0 12V-8" stroke="#dad6c0" stroke-width="3"/>
 <ellipse cx="2" cy="-4" rx="7" ry="12" fill="#08111a" opacity=".5"/>
 <ellipse cy="-7" rx="6" ry="11" fill="url(#ceramic)"/></g>
+<g id="cap-horizontal">
+<rect x="-19" y="-9" width="39" height="18" stroke="#efe9dc" stroke-width="1.7" fill="none"/>
+<circle cx="-12" cy="1" r="3.6" fill="url(#solder)"/><circle cx="12" cy="1" r="3.6" fill="url(#solder)"/>
+<path d="M-12 1L-8 -6H8L12 1" fill="none" stroke="#dad6c0" stroke-width="2.1"/>
+<ellipse cx="2" cy="-2" rx="12" ry="7" fill="#08111a" opacity=".5"/>
+<ellipse cy="-6" rx="11" ry="6" fill="url(#ceramic)"/></g>
 <g id="res"><path d="M0-16V16" stroke="#d9d9c0" stroke-width="2"/>
 <circle cy="-17" r="3.5" fill="url(#solder)"/><circle cy="17" r="3.5" fill="url(#solder)"/>
 <rect x="-4" y="-11" width="8" height="22" rx="3" fill="url(#resistor)" stroke="#22323a" stroke-width=".8"/>
@@ -105,13 +116,17 @@ def definitions():
 <g id="screw"><circle cx="1" cy="2" r="16" fill="#0e1b29" opacity=".72"/><circle r="14.4" fill="url(#lacquer)" stroke="#373839"/>
 <circle r="11.5" fill="url(#solder)" stroke="#fff0cd"/><path d="M-7-2H-2V-7H2V-2H7V2H2V7H-2V2H-7Z" fill="#332b24" stroke="#ede8d9" stroke-width=".6"/></g>''')
     for color in ['red', 'yellow', 'socket', 'nylon']:
-        emit(f'<g id="post-{color}">')
-        rect(-6, -5, 12, 14, '#051119aa', 2)
-        rect(-6, -8, 12, 14, f'url(#{color})', 1.5, '#201b1322')
-        rect(-2.6, -4, 5.2, 6, '#352e24', 1)
-        rect(-1.7, -10, 3.4, 10, 'url(#nickel)', .4)
-        rect(-1.7, -10, 3.4, 3, '#e3d9ba')
-        end()
+        # Rows may run in either direction. All posts rise towards the same
+        # edge of the board, independently of the plastic strip's orientation.
+        for suffix, width, height in [('', 12, 14), ('-vertical', 14, 12)]:
+            emit(f'<g id="post-{color}{suffix}">')
+            rect(-width/2, 2-height/2, width, height, '#051119aa', 2)
+            rect(-width/2, -1-height/2, width, height, f'url(#{color})', 1.5, '#201b1322')
+            rect(-2.6, -4, 5.2, 6, '#352e24', 1)
+            rise = 9 if suffix else 10
+            rect(-1.7, -rise, 3.4, rise, 'url(#nickel)', .4)
+            rect(-1.7, -rise, 3.4, 2.5, '#e3d9ba')
+            end()
     emit('</defs>')
 
 
@@ -141,7 +156,7 @@ def substrate():
     for left, top in [(89,18),(1060,18),(2104,18),(19,797),(2179,797),(89,1591),(1060,1591),(2104,1591)]:
         use('screw', left, top)
     for left, top, title in [
-        (125,424,'CPLD  大规模可编程区'),(150,688,'双 口 R A M'),(213,885,'8 2 5 9 中断'),(203,1037,'8 2 5 3 定时／计数器'),
+        (150,688,'双 口 R A M'),(213,885,'8 2 5 9 中断'),(203,1037,'8 2 5 3 定时／计数器'),
         (211,1400,'0809   模数转换'),(257,1511,'0832   数模转换'),(43,1538,'外 部 扩 展 区'),
         (400,223,'外 部 总 线'),(814,223,'内 部 总 线'),(400,404,'扩 展 数 据 输 出 显 示'),(400,545,'总 线 数 据 显 示'),
         (400,875,'数 据 输 入 并 显 示'),(400,1023,'微 地 址 控 制'),(400,1275,'微 地 址 显 示'),(400,1540,'微 地 址 输 入'),
@@ -166,22 +181,37 @@ def chip(left, top, reference, model, count=20, height=32, rotation=0):
     width = count * 6
     group(left, top, rotation)
     emit(f'<title>{reference} {model}</title>')
-    rect(-3, -1, width+14, height+27, '#00111e33', 7)
-    rect(2, 0, width+7, height+24, '#00081563', 5)
-    outline(-2, 0, width+4, height+13)
-    rect(0, 0, width+1, height+18, 'url(#socket)', 3, '#0d0c0b')
-    rect(2, 2, width-3, height+10, '#13130f', 2)
-    for lead in range(count//2):
-        use('leg', 6+12*lead, 1, 180)
-        use('leg', 6+12*lead, height+4)
-    rect(0, -1, width, height+5, '#11100d', 2.5, '#0d0e0d')
-    rect(0, -3, width, height, 'url(#paint)', 2.1, '#161613', .8)
-    rect(1, -2, width-2, height-2.5, 'url(#ic)', 1.9)
-    path(f'M2 -1.5H{width-3}', '#979689', .6)
-    middle = height/2 - 3
+    if rotation == 90:
+        # Local +x now points down the panel. Leave both rows of leads
+        # visible and project the socket's front wall below the short edge.
+        rect(3, -11, width+14, height+17, '#00111e55', 5)
+        rect(4, -9, width+9, height+16, '#00081563', 4)
+        outline(1, -8, width+6, height+16)
+        rect(0, -7, width+10, height+14, 'url(#socket-vertical)', 3, '#0d0c0b')
+        rect(1, -6, width+3, height+12, '#181814', 2)
+        for lead in range(count//2):
+            use('leg-side', 6+12*lead, -1, 180)
+            use('leg-side', 6+12*lead, height-1)
+        rect(0, 0, width+4, height, '#11100d', 2.5, '#0d0e0d')
+    else:
+        rect(-3, -1, width+14, height+27, '#00111e33', 7)
+        rect(2, 0, width+7, height+24, '#00081563', 5)
+        outline(-2, 0, width+4, height+13)
+        rect(0, 0, width+1, height+18, 'url(#socket)', 3, '#0d0c0b')
+        rect(2, 2, width-3, height+10, '#13130f', 2)
+        for lead in range(count//2):
+            use('leg', 6+12*lead, 1, 180)
+            use('leg', 6+12*lead, height+4)
+        rect(0, -1, width, height+5, '#11100d', 2.5, '#0d0e0d')
+    face = 0 if rotation else -3
+    rect(0, face, width, height, 'url(#paint)', 2.1, '#161613', .8)
+    rect(1, face+1, width-2, height-2.5, 'url(#ic-vertical)' if rotation else 'url(#ic)', 1.9)
+    path(f'M1.5 2V{height-2}' if rotation else f'M2 -1.5H{width-3}', '#979689', .6)
+    middle = height/2 + face
     path(f'M0 {middle-5}a5 5 0 0 1 0 10', '#181915', 1.1, '#242521')
-    circle(width-11, middle, height*.115, '#1c1c19', '#5d5b52', .7)
-    circle(8, height-10, 1.6, '#1a1a17')
+    if count > 8:
+        circle(width-11, middle, height*.115, '#1c1c19', '#5d5b52', .7)
+    circle(8, height+face-7, 1.6, '#1a1a17')
     brand = 'TI   '+randomizer.choice(['9418N','89A7','B9D4','C218N','8129','PI4H2','716AS'])
     if '181' in model:
         brand = 'MALAYSIA   9145XS' if model.startswith('SN') else 'NS  SM247AB'
@@ -199,7 +229,9 @@ def chip(left, top, reference, model, count=20, height=32, rotation=0):
         brand = 'IDT   2091D'
     size = 10 if height < 40 else 15
     tone = '#d3d1bd' if height > 40 else randomizer.choice(['#aba897','#a39e8e','#948f81','#c1bcaa'])
-    if model.startswith('AT28'):
+    if model == 'NE555':
+        label(width/2, middle+3, model, 9, color=tone, style='model')
+    elif model.startswith('AT28'):
         for side in (22,width-22):
             circle(side, middle, 7, '#2b2b29', '#494944', .6)
         for index, marking in enumerate(['ATMEL','AT28C16','15PC','1808']):
@@ -208,7 +240,11 @@ def chip(left, top, reference, model, count=20, height=32, rotation=0):
         size = min(size, (width - 18) / (len(model) * .62))
         label(width/2, middle-2, brand, size*.78, color=tone, style='model')
         label(width/2, middle+size, model, size, color=tone, style='model')
-    if reference not in ('U20','U21','U22','U34','U33','U36','U33′','U29','U15','U16'):
+    if reference == 'U6':
+        label(-4, height+10, reference, 10, 'end')
+    elif rotation:
+        label(width+22, middle, reference, 10, rotation=-90)
+    elif reference not in ('U20','U21','U22','U34','U33','U36','U33′','U29','U15','U16'):
         label(3, height+29, reference, 11, 'start')
     end()
 
@@ -232,9 +268,9 @@ def chips():
         (1079,391,'U32′','DM74LS181N',24,61),(1246,391,'U31′','SN74LS181N',24,61),
         (741,490,'U30','SN74LS273N'),(921,490,'U29','SN74LS273N'),(921,552,'UA9','SN74LS215N'),
         (1087,528,'U30′','SN74LS273N'),(1253,528,'U29′','SN74LS273N'),
-        (741,633,'UA5','SN74LS245N'),(921,633,'U43','SN74LS273N'),
-        (741,704,'U41','SN74LS245N'),(921,704,'U42','SN74LS273N'),
-        (1253,625,'U40','SN74LS273N'),(1101,702,'U39','SN74LS161N',16),(1253,702,'U38','SN74LS161N',16),
+        (741,633,'UA5','SN74LS245N'),(921,633,'U43','SN74LS374N'),
+        (741,704,'U41','SN74LS374N'),(921,704,'U42','SN74LS374N'),
+        (1253,625,'U40','SN74LS245N'),(1101,702,'U39','SN74LS161N',16),(1253,702,'U38','SN74LS161N',16),
         (705,882,'U60','SN74LS245N'),(863,882,'U37','SN74LS273N'),(1121,826,'U52','K6264CPL-70LL',28,61),
         (686,1081,'U57','SN74LS244N'),(844,1081,'U26','SN74LS138N',16),(955,1081,'U58','SN74LS244N'),
         (1119,1081,'U28','SN74LS138N',16),(1237,1081,'U59','SN74LS244N'),
@@ -247,7 +283,7 @@ def chips():
         (1853,914,'U55','SN74HC02N',14),(1403,972,'U9','SN74LS245N'),(1575,972,'U5','SN74LS244N'),
         (1403,1079,'U7','SN74LS244N'),(1575,1079,'U11','SN74LS244N'),(1403,1149,'U4′','SN74LS245N'),
         (1575,1149,'U6','SN74HC244N'),(1403,1219,'U3′','SN74LS244N'),(1403,1294,'U2′','SN74LS244N'),
-        (1940,1000,'U45','SN74HC86N',16,32,90),(1983,1024,'U49′','SN74LS139N',16),
+        (1940,1000,'U45','SN74LS175N',16,32,90),(1983,1024,'U49′','SN74LS139N',16),
         (1983,1081,'U47','DM74LS123N',16),(2098,1144,'U46','NE555',8,32,90),
         (2098,1242,'U10','MAX232',16,32,90),(1517,1411,'U8','74LS04N',14,32,90)]:
         chip(*data)
@@ -271,15 +307,20 @@ def socket(left, top, size, name, reference, pins):
     label(size/2, size*.56, name, 29, style='mark', color='#ece8db')
     if name == 'DVCC':
         label(size/2, size*.71, 'Cjh 2012', 19, style='mark', color='#ccc9b6')
-    label(4, size+17, reference, 12, 'start')
+    if reference == 'U58':
+        label(size+5, 12, reference, 10, 'start')
+    else:
+        label(4, size+17, reference, 12, 'start')
     end()
 
 
-def header(left, top, count, title, color='socket', rotation=0):
-    emit(f'<g data-kind="header" data-name="{title}" transform="translate({left} {top}) rotate({rotation})">')
+def header(left, top, count, title, color='socket', rotation=0, *, ref='', parent_angle=0):
+    emit(f'<g data-kind="header" data-name="{ref or title}" transform="translate({left} {top}) rotate({rotation})">')
     outline(-6, -8, 12*count, 16)
+    angle = rotation + parent_angle
+    symbol = 'post-' + color + ('-vertical' if angle else '')
     for pin in range(count):
-        use('post-'+color, pin*12, 0)
+        use(symbol, pin*12, 0, -angle)
     if title:
         label(12*count+1, 6, title, 11, 'start')
     end()
@@ -287,7 +328,7 @@ def header(left, top, count, title, color='socket', rotation=0):
 
 def jumper(left, top, title, rotation=0, color='nylon'):
     emit(f'<g data-kind="jumper" data-name="{title}" transform="translate({left} {top}) rotate({rotation})">')
-    header(-12, 0, 3, '', color)
+    header(-12, 0, 3, '', color, parent_angle=rotation)
     rect(-18, -9, 24, 19, 'url(#socket)', 1, '#0d0c0a')
     rect(-16, -8, 20, 3, '#45433d')
     for offset in (-12,0):
@@ -306,31 +347,34 @@ def cpld():
             trace = f'M{offset:g} -40V-{reach}l{turn} -{abs(turn)}V-124'
             path(trace, '#052d58', 2.5)
             path(trace, '#397fa1', 1.1)
-            rect(offset-1, -48, 2.3, 13, 'url(#metal)', .45)
+            rect(offset-1.05, -48, 2.1, 12, '#b7b4a5', .45)
+            rect(offset-.78, -46, 1.56, 11, 'url(#metal)', .35)
         end()
     rect(-35, -34, 74, 75, '#00121c90', 4)
     rect(-36, -36, 72, 72, '#181918', 3, '#121310')
     rect(-34, -35, 68, 68, 'url(#ic)', 2)
-    circle(-27, -27, 2.8, '#1d1e1b')
+    circle(27, 26, 3.8, '#1d1e1b', '#525149', .55)
     label(0,-10,'ALTERA',10,color='#b6b4a5',style='mark')
     label(0,2,'MAX II',11,color='#bebba9',style='mark')
     label(0,14,'EPM240T100C5',7,color='#c5bda6',style='model')
     label(0,23,'TAIWAN',6,color='#aea691',style='model')
-    label(0,57,'EPM240T100',12)
+    label(0,61,'EPM240T100',12)
     end()
+    label(211,424,'CPLD  大规模可编程区',14)
     for left, top, angle, title in [(60,185,0,'CJ1'),(173,185,0,'CJ0'),(286,185,0,'CJ9'),
             (60,494,0,'CJ4'),(173,494,0,'CJ5'),(286,494,0,'CJ6'),
             (61,242,90,'CJ2'),(61,352,90,'CJ3'),(368,242,90,'CJ8'),(368,352,90,'CJ7')]:
-        header(left, top, 8, '', 'socket', angle)
+        header(left, top, 8, '', 'socket', angle, ref=title)
         group(left, top, angle)
         direction = -1 if top == 494 or (left == 61 and angle) else 1
-        label(43, -13*direction+4, title, 10)
+        label(67 if title == 'CJ9' else 43, -17*direction+3, title, 10)
         for index in range(8):
             group(index*12, direction*27)
             outline(-5,-11,10,22,1)
-            for offset in (-5,5):
+            for offset in (-6, 6):
                 rect(-3.8,offset-3.5,7.6,7,'url(#metal)',.8)
-                rect(-2.2,offset-3.5,4.4,7,'#ded9ba',.4)
+            rect(-3.2,-6,6.4,12,'#43443d',.6,'#22241e',.4)
+            path('M-3 -5H3M-3 5H3', '#d2cec0', 1.4)
             end()
         end()
     rect(48,94,94,62,'url(#socket)',3,'#10110f',2)
@@ -412,14 +456,17 @@ def peripherals():
         header(1410,top,count,'','nylon',90)
     for left,top,title in [(1413,260,'K17'),(1413,329,'K14'),(1413,360,'K13'),(1413,487,'K6')]:
         label(left,top,title,10)
-    for left, top, value in [(229,1224,'WB1'),(1610,1349,'XTAL1'),(2065,980,'POWER')]:
+    for left, top, value in [(229,1224,'WB1'),(1632,1352,'XTAL1'),(2065,980,'POWER')]:
         label(left,top,value,11)
     rect(226,1230,22,42,'url(#blue)',2,'#8bbfd3')
     circle(238,1236,6,'url(#gold)')
     path('M233 1236H243','#3d3120',2)
     label(237,1285,'10K',11)
-    rect(1608,1323,49,18,'url(#metal)',7,'#3e413e')
-    rect(1610,1324,45,14,'#cab898',6)
+    rect(1610,1326,50,18,'#00111e70',8)
+    rect(1608,1323,49,18,'url(#metal)',8,'#3e413e')
+    rect(1609,1321,47,16,'url(#nickel)',7,'#716d60',.7)
+    rect(1611,1322,43,13,'#cabda1',6,'#e6deca',.9)
+    path('M1617 1324H1648', '#f2e9d5', .8)
     outline(2055,921,39,49)
     for top in (933,958):
         circle(2075,top,9,'url(#solder)')
@@ -445,9 +492,11 @@ def passives():
         use('cap',left,top)
         label(left,top+30,name,10)
     for left,top,name in [(1139,308,'C56'),(1600,951,'C26'),(1579,1330,'C1'),(1684,1330,'C2'),(2022,1153,'C11'),(2022,1175,'C9')]:
-        use('cap',left,top,90)
+        use('cap-horizontal',left,top)
         if name=='C26':
             label(left+24,top+4,name,10,'start')
+        elif name in ('C1','C2'):
+            label(left,1352,name,10)
         else:
             label(left-24,top+4,name,10,'end')
     for left,top in [(82,1112),(1713,1274),(2125,1040),(2028,1198),(2127,1250),(2127,1274),(2127,1298),(2127,1322)]:
