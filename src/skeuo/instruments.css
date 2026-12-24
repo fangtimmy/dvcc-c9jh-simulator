@@ -1,0 +1,56 @@
+.sk-desk .sk-window-scope { height:min(640px,89dvh) }
+.sk-desk .sk-window-programmer { height:min(714px,89dvh) }
+.sk-instrument { display:flex; flex-direction:column; padding:22px 32px 34px }
+.sk-instrument h1 { margin:0 0 21px; padding-bottom:14px; border-bottom:2px solid #61635f; text-shadow:0 1px #fff; color:#30322f }
+.sk-instrument h1 small { font:16px var(--mono); letter-spacing:.04em }
+.sk-scope, .sk-programmer { flex:1; min-height:0; display:grid; gap:3%; grid-template-columns:minmax(0,1fr) 17% }
+.sk-crt,.sk-rom-readout {
+  position:relative; overflow:auto; scrollbar-color:#649563 #26362b; min-height:0;
+  background:radial-gradient(ellipse at 30% -12%,#c9eed42c,transparent 65%),
+    repeating-linear-gradient(#0000 0 2px,#0001 2px 3px),#0d2118;
+  color:#a5fb91; text-shadow:0 0 4px #6ed96677; font:15px/1.6 var(--mono);
+  border:9px solid #373b33; border-radius:32px;
+  box-shadow:inset 3px 3px 20px #020403,0 -2px 2px 2px #20231b,0 2px 1px 2px #fff7;
+  display:grid; align-items:center; padding:14px; user-select:text;
+}
+.sk-waves { width:100%; max-height:100%; fill:#b3f1aa; font:15px var(--mono); filter:drop-shadow(0 0 3px #87e47788) }
+.sk-ram { white-space:nowrap; font-size:clamp(11px,1.3vw,18px) }
+.sk-traces,.sk-ram { align-self:start }
+.sk-traces select { background:#213e2a; padding:6px 12px; border:1px solid #659566; margin-bottom:12px; border-radius:3px; max-width:100% }
+.sk-traces p,.sk-traces td { padding:7px 11px; border-bottom:1px dotted #62935288; overflow-wrap:anywhere }
+.sk-traces table { width:100%; border-collapse:collapse }
+.sk-instrument aside { display:flex; flex-direction:column; gap:14px; justify-content:space-around; padding:5px 0; min-width:0 }
+.sk-measurements { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 8px }
+.sk-instrument .sk-key { font-size:14px; padding:7px 3px; text-decoration:none; text-align:center }
+.sk-instrument .sk-key[aria-pressed=true] { color:#791f13; background:#d1ccb9 }
+.sk-scope .sk-dial { padding-top:10px; gap:12px; margin-inline:auto; width:100%; font-size:13px }
+.sk-scope .sk-dial::before { top:1px; width:74px }
+.sk-scope .sk-dial .sk-knob { width:56px }
+.sk-programmer { grid-template-columns:minmax(0,1fr) minmax(278px,34%) }
+.sk-rom {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-rows:repeat(16,minmax(28px,1fr)); grid-auto-flow:column;
+  padding:12px; overflow:auto; background:#f5f0dc; border:1px solid #afab91;
+  box-shadow:1px 2px #fff8e6,1px 3px #a4a08f,2px 5px #f5f0dc,3px 8px 10px #0005;
+}
+.sk-rom button { display:flex; justify-content:space-around; align-items:center; border-bottom:1px solid #bcc4b9; border-right:1px solid #bec6bd; font:clamp(12px,1.25vw,17px) var(--mono) }
+.sk-rom button span { color:#806857; font-size:.8em }
+.sk-rom button:hover { background:#c19d7044 }
+.sk-rom button[data-active=true] { color:#852011; font-weight:700; box-shadow:inset 3px 0 #922819 }
+.sk-rom button[aria-pressed=true] { background:#ead896 }
+.sk-rom-readout { display:block; padding:12px; border-radius:9px; border-width:5px; font-size:14px; white-space:nowrap }
+.sk-rom-readout label { display:block; margin-top:10px; font-size:20px }
+.sk-rom-readout input { width:7em; font:inherit; cursor:text; padding:3px 0; color:#f4ffe3; background:#0004; border:0; border-bottom:1px solid; letter-spacing:.15em; text-align:center; border-radius:0 }
+.sk-rom-readout p { margin:8px 0; font-size:12px }
+.sk-programmer aside output { font-size:14px; color:#5a3a2a }
+@media (max-width:850px), (max-height:580px) {
+  .sk-instrument { padding:16px; overflow:auto }
+  .sk-scope,.sk-programmer { display:flex; flex-direction:column; gap:20px }
+  .sk-instrument h1 { margin-bottom:12px; padding-bottom:8px }
+  .sk-crt { flex:none; min-height:215px; height:51dvh; border-radius:14px; padding:6px }
+  .sk-scope aside { flex-direction:row; flex-wrap:wrap; align-items:center; gap:10px }
+  .sk-scope .sk-measurements { grid-template-columns:repeat(3,1fr); gap:8px }
+  .sk-scope .sk-dial { width:auto; margin:0 }
+  .sk-instrument .sk-key { font-size:12px; padding:5px }
+  .sk-rom { flex:none; height:38dvh; grid-template-columns:repeat(4,minmax(84px,1fr)); padding:4px }
+  .sk-programmer aside { padding-bottom:25px }
+}
