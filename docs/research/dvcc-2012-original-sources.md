@@ -10,6 +10,18 @@
 | [C8JH 实验指导书](../manuals/C8JH-实验指导书.pdf) | [C8JHVirtualLab 收录的同系列 PDF](https://github.com/hellocheng37/C8JHVirtualLab/blob/main/references/manuals/C8JH_Experiment_Manual.pdf) | 19 页，6 项基础实验。第 16 页有数据通路和微程序流程图，第 17 页表 6.2 可与课程版表 3-6 逐字对读。 |
 | [DVCC 仿真软件使用手册](../manuals/DvccSimulationEnvironment/dvcc%20使用手册.pdf) | [DvccSimulationEnvironment 项目原文件](https://github.com/HarleyEhrich/DvccSimulationEnvironment/blob/fdb082eb52c18a95015fc12058824345875cf038/handbook/dvcc%20使用手册.pdf)，[随附许可](../manuals/DvccSimulationEnvironment/LICENSE) | 第三方 Qt 仿真环境的 19 页手册。第 2.3 节 说明信号与微指令字段，第 2.4 节 说明 DVC、TXT 记录。 |
 
+## 118 页全本（2026-12-25 存档）
+
+[道客巴巴 p-5836902664017](https://www.doc88.com/p-5836902664017.html) 上传于 2016-04-29，是《组成原理实验箱 C9JH2014.6》的 118 页 DOC。原厂 DOC 文件没有公开可下载的副本：doc88 的 `.ebt` 分页在浏览器里由厂商 wasm 渲染到画布，站内文本层全部是占位符 `?`（`get_text_json` 返回 404），搜珍网登记的同名 doc 也需要登录。仓库存档了 118 页矢量 PDF（逆向 ebt/SWF 重建，字形轮廓与图形均为矢量）和 Vision OCR 全文，并对照页面图核对了实验八至十七的关键表格与程序：
+
+- [全本矢量 PDF（118 页）](../manuals/C9JH2014.6/C9JH2014.6.pdf) · [页码对照与说明](../manuals/C9JH2014.6/README.md) · [OCR 全文](../manuals/C9JH2014.6/C9JH2014.6-ocr.txt)
+- 实验八、九的教学数据卡 `C8JHE2`、`C8JHE3` 已与第 76–90 页原文核对；新增 `C8JHE4`（表 3-10，CIN/COUT，8255）、`C8JHE5`（表 3-12，CLR/LDA，8253）、`0809`、`0832`、`C8JHE6`（表 3-14，8212）、`RISC-E17`。
+- 实验十、十一建立在实验九的复杂模型机上，用 24 位微码实现端口读写指令 CIN（`1110 R`，第二字节 D）与 COUT（`1111 R`，第二字节 D），8255/8253 的片选由扩展区 JP1 短路片选择，A0、A1、CS、RD、WR 接到 KZ 控制总线，数据总线经 8 芯排线接 BUS1。
+- 实验十二、十三直接用实验十的 CIN/COUT 微码对 ADC0809（通道 0，单步采样）和 DAC0832 编程；实验十四是纯手动双端口 RAM（IDT7132）读写，不经微程序。
+- 实验十五把实验七的 74LS181 运算器换成 EPM240 CPLD，手册给出完整 VHDL（`exin`、`lddr1/2`、`alub`、`kz`，KZ=`100101` 加、`000001` 取 A、`101010` 取 B，`alub=0` 输出，否则 `ZZZZZZZZ`），其余沿用实验七和 C8JHE1。
+- 实验十六用 CPLD 实现 8212 并行输出口，OUT 指令 `1111 Ri`，表 3-14 只改写 1F 为 `010207`，程序 `44 F0 08 00`。
+- 实验十七是基于 RISC 的五指令处理器（MOV/ADD/JMP/LOAD/STORE，单字节与双字节格式，寄存器 R0/R1/R2/AC），监控程序把 `（10H）` 读入 R0、经 AC 自加后写回 `0AH`，再读 `11H` 跳到 `00H`，共 9 个机器周期（实验七同一任务需 34 个）。
+
 ## 版本辨认
 
 - 《组成原理实验箱 C9JH20146》标称 115 页。公开目录中的实验一至十一与课程版起始页一致，实验十二至十七均比课程版早一页。公开预览能核对硬件概述和部分模块说明，尚缺实验八至十七的操作正文。[C9JH20146 预览](https://www.renrendoc.com/paper/160526140.html) · [CJH 同名资料](https://max.book118.com/html/2016/0608/45154676.shtm) · [17 项实验对照](experiment-map.md)

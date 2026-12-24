@@ -124,6 +124,33 @@
       "http_status": 200,
       "confidence": "C",
       "notes": "第三方C8JH实现。其解析器支持$、＄、GBK￥及;#//注释，属于C8JH兼容扩展。teachingProgram()也将0D的WE置1，可作独立实现旁证，厂方勘误状态仍未知。"
+    },
+    {
+      "id": "doc88-c9jh20146",
+      "title": "组成原理实验箱C9JH2014.6（118页全本）",
+      "url": "https://www.doc88.com/p-5836902664017.html",
+      "type": "full-vector-pdf",
+      "http_status": 200,
+      "uploaded_at": "2016-04-29",
+      "pages": 118,
+      "local_path": "docs/manuals/C9JH2014.6/C9JH2014.6.pdf",
+      "confidence": "B+",
+      "key_locations": [
+        "实验八 第76–82页（印刷68–74）",
+        "实验九 第83–91页（印刷75–83）",
+        "实验十 扩展8255 第92–95页，表3-10",
+        "实验十一 扩展8253 第96–100页，表3-12",
+        "实验十二 ADC0809 第101–102页",
+        "实验十三 DAC0832 第103–104页",
+        "实验十四 双端口RAM IDT7132 第105–106页",
+        "实验十五 EPM240可重构ALU 第107–109页（含VHDL）",
+        "实验十六 CPLD 8212 第110–113页，表3-14",
+        "实验十七 RISC处理器 第114–118页"
+      ],
+      "notes": "道客巴巴 .ebt 解压后为 SWF 矢量标签流（文档头含 8 个 DefineFont2 子集字体，页面为 DefineSprite：DefineShape3/DefineShape、DefineText2、PlaceObject2、DefineBitsLossless(2)/DefineBitsJPEG2）。用逆向脚本 tools/c9jh_swf2pdf/swf2pdf.py 直接重建为矢量 PDF（38MB，118 页，字形轮廓+矢量图形+原始嵌入图片，无整页位图）。Unicode 码表被服务端替换成 0x3f，前端复制同样只返回问号；文字内容见 C9JH2014.6-ocr.txt。",
+      "pdf_sha256": "0729ed63fd6b8885602179e19378b80c4fa1a704784a5de8efccb5469254089b",
+      "pdf_pages": 118,
+      "ocr_sha256": "54188f199b06e631a48811ff2e6c0dcb85a567dbe996834123119074ba6ba702"
     }
   ]
 }
