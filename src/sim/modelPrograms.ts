@@ -1,4 +1,12 @@
 import { dvccRom, micro, MICRO_ROM_SIZE } from './microcode'
+import complexCard from '../../docs/manuals/C9JH2014.6/C8JHE3.txt?raw'
+import ext8255Card from '../../docs/manuals/C9JH2014.6/C8JHE4.txt?raw'
+import ext8253Card from '../../docs/manuals/C9JH2014.6/C8JHE5.txt?raw'
+import out8212Card from '../../docs/manuals/C9JH2014.6/C8JHE6.txt?raw'
+import adcCard from '../../docs/manuals/C9JH2014.6/0809.txt?raw'
+import dacCard from '../../docs/manuals/C9JH2014.6/0832.txt?raw'
+import riscCard from '../../docs/manuals/C9JH2014.6/RISC-E17.txt?raw'
+import { parseProgram } from './programFile'
 
 // 实验八在表 3-6 的五条指令上增加 50H。P(1) 把它分派到 0DH，
 // 因而把 STA 的最后一个微操作移到空闲的 19H，并改接 07H 的出口。
@@ -56,3 +64,44 @@ export function complexRom(): Uint32Array {
 
 // 在示例的 BZC 后追加 OUT R1 和停机，便于观察条件不成立的路径。
 export const COMPLEX_PROGRAM = [0x44, 0x46, 0x98, 0x81, 0xf5, 0x0c, 0x00, 0x51, 0x60]
+
+/* ---------------- 扩展实验（十至十七）教学数据卡 ---------------- */
+
+const complexCardData = parseProgram(complexCard)
+const ext8255 = parseProgram(ext8255Card)
+const ext8253 = parseProgram(ext8253Card)
+const out8212 = parseProgram(out8212Card)
+const adc = parseProgram(adcCard)
+const dac = parseProgram(dacCard)
+const risc = parseProgram(riscCard)
+
+export const EXT8255_PROGRAM = { ...ext8255.ram }
+export const EXT8253_PROGRAM = { ...ext8253.ram }
+export const ADC0809_PROGRAM = { ...adc.ram }
+export const DAC0832_PROGRAM = { ...dac.ram }
+export const OUT8212_PROGRAM = { ...out8212.ram }
+export const RISC_PROGRAM = { ...risc.ram }
+
+/** 卡带版 C8JHE3 完整控存（与旧 complexRom 的教学重建并存，供端口指令扩展使用）。 */
+export function complexCardRom(): Uint32Array {
+  return Object.assign(new Uint32Array(MICRO_ROM_SIZE), complexCardData.rom)
+}
+
+function mergeRom(base: Uint32Array, overrides: Record<number, number>): Uint32Array {
+  const rom = new Uint32Array(base)
+  for (const [addr, word] of Object.entries(overrides)) rom[Number(addr)] = word >>> 0
+  return rom
+}
+
+// 实验十/十一/十六在各自基础控存上只改写卡片列出的若干字，其余保持基础镜像。
+export function ext8255Rom(): Uint32Array {
+  return mergeRom(complexCardRom(), ext8255.rom)
+}
+
+export function ext8253Rom(): Uint32Array {
+  return mergeRom(complexCardRom(), ext8253.rom)
+}
+
+export function out8212Rom(): Uint32Array {
+  return mergeRom(complexCardRom(), out8212.rom)
+}

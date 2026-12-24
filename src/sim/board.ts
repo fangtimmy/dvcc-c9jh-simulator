@@ -4,6 +4,7 @@ import {
   L0,
   L1,
   LX,
+  LZ,
   WEAK,
   STRONG,
   andGate,
@@ -26,6 +27,8 @@ import {
   type SramHandle,
   type EepromHandle,
 } from './chips'
+import { Extensions, type ExtChip, type ExtSnapshot } from './extensions'
+import { Risc, type RiscSnapshot } from './risc'
 import {
   MICRO_ROM_SIZE,
   type MicroMode,
@@ -69,6 +72,7 @@ export interface BusDriverState {
   shift: boolean
   ram: boolean
   pc: boolean
+  ext: boolean
   r0: boolean
   r1: boolean
   r2: boolean
@@ -125,6 +129,8 @@ export interface BoardSnapshot {
   ram: number[]
   drivers: BusDriverState
   highDrivers: { alu: boolean }
+  ext: ExtSnapshot
+  risc: RiscSnapshot
 
   t: [Level, Level, Level, Level]
   pulseCount: number
@@ -260,6 +266,7 @@ const MUX_KEYS = [
   'CE',
   'AR_EN',
   'CN_SIG',
+  'EXT_OE_N',
 ] as const
 
 const EFFECTIVE_KEYS = [...MUX_KEYS, 'LDR0', 'LDR1', 'LDR2'] as const
@@ -281,6 +288,8 @@ export const DEFAULT_MAIN: Record<MainSwitch, 0 | 1> = {
 
 export class Board {
   readonly sim = new Simulator()
+  readonly extensions = new Extensions()
+  readonly risc = new Risc()
   readonly n: NetBag
   private sram!: SramHandle
   private eproms: EepromHandle[] = []
@@ -1066,6 +1075,7 @@ export class Board {
               out.SWB_OE_N = L1
               out.SR_OE_N = L1
               out.CE = L1
+              out.EXT_OE_N = L1
             } else {
               out.LDDR1 = is1(n.A_DEC[2])
               out.LDDR2 = is1(n.A_DEC[3])
@@ -1078,6 +1088,7 @@ export class Board {
               out.WE = we
               out.AR_EN = is1(n.C_DEC[5])
               out.CN_SIG = is1(n.MIR[18])
+              out.EXT_OE_N = L1
               if (L(n.CFG_DVCC) === L1) {
                 const b0 = L(n.MIR[15])
                 const b1 = L(n.MIR[16])
@@ -1090,6 +1101,15 @@ export class Board {
                 out.PCLOAD = andGate(ldpc, loadAddress)
                 out.PCINC = andGate(ldpc, inv(loadAddress))
                 out.SR_OE_N = orGate(inv(is1(n.B_DEC[4])), parallel)
+                // 扩展区端口读：B1B0=10、WE=0 时由外设驱动内部总线（实验十至十三、十六）
+                const extRead =
+                  this.extensions.chip !== 'none' &&
+                  this.extensions.chip !== '7132' &&
+                  this.extensions.chip !== 'epm240' &&
+                  b1 === L1 &&
+                  b0 === L0 &&
+                  we === 0
+                out.EXT_OE_N = extRead ? L0 : L1
               } else {
                 out.LOAD = is1(n.A_DEC[5])
                 out.PCINC = is1(n.C_DEC[6])
@@ -1118,6 +1138,7 @@ export class Board {
             out.CE = is1(n.SW.CE)
             out.AR_EN = inv(is1(n.SW.AR))
             out.CN_SIG = is1(n.UA[0])
+            out.EXT_OE_N = L1
           }
           for (const k of MUX_KEYS) s.drive(n.E[k], key, out[k] ?? L0)
         },
@@ -1318,6 +1339,39 @@ export class Board {
       })
       sim.pins(dev, { IN: n.CLK_UPC_EARLY, OUT: n.CLK_UPC }, ['IN'])
     }
+
+    // 扩展区读数据缓冲（8255/8253/ADC0809/DAC0832/8212）：E_EXT_OE_N 低有效
+    {
+      const key = sim.driverKey()
+      const pins: Record<string, number> = {
+        OE_N: n.E.EXT_OE_N,
+        ...Object.fromEntries(n.AR.map((net, i) => [`AR${i}`, net])),
+        ...Object.fromEntries(n.KD.map((net, i) => [`KD${i}`, net])),
+        ...Object.fromEntries(n.BUS.map((net, i) => [`BUS${i}`, net])),
+      }
+      const dev = sim.addDevice({
+        name: 'U70 74LS245 扩展口读数据缓冲',
+        ref: 'U70',
+        kind: '74LS245',
+        delay: 20,
+        note: '扩展区外设读数据经 BUS1 上内部总线；/OE=E_EXT_OE_N，端口地址取 AR（A0–A1 来自 KZ，片选由 JP1 短路片选择）',
+        eval: (s) => {
+          if (s.level(n.E.EXT_OE_N) !== L0) {
+            for (let i = 0; i < 8; i++) s.drive(n.BUS[i], key, LZ)
+            return
+          }
+          let ar = 0
+          let kd = 0
+          for (let i = 0; i < 8; i++) {
+            if (s.level(n.AR[i]) === L1) ar |= 1 << i
+            if (s.level(n.KD[i]) === L1) kd |= 1 << i
+          }
+          const v = this.extensions.readPort(ar, kd)
+          for (let i = 0; i < 8; i++) s.drive(n.BUS[i], key, v & (1 << i) ? L1 : L0)
+        },
+      })
+      sim.pins(dev, pins, ['OE_N', ...n.AR.map((_, i) => `AR${i}`), ...n.KD.map((_, i) => `KD${i}`)])
+    }
   }
 
   /* ---------------------------------------------------------------- */
@@ -1430,6 +1484,40 @@ export class Board {
     this.refreshSwitchNets()
   }
 
+  /* ---------------- 扩展区外设（实验十至十六） ---------------- */
+
+  setExtChip(chip: ExtChip) {
+    this.extensions.setChip(chip)
+    this.refreshSwitchNets()
+  }
+
+  setExtAnalog(value: number) {
+    this.extensions.setAnalog(value)
+    this.sim.settle(20)
+  }
+
+  dpWrite(side: 'L' | 'R', addr: number, value: number) {
+    this.extensions.dpWrite(side, addr, value)
+  }
+
+  dpRead(side: 'L' | 'R', addr: number): number {
+    return this.extensions.dpRead(side, addr)
+  }
+
+  /* ---------------- RISC 处理器（实验十七） ---------------- */
+
+  loadRisc(program: Record<number, number>) {
+    this.risc.load(program)
+  }
+
+  resetRisc() {
+    this.risc.reset()
+  }
+
+  stepRisc(cycles: number) {
+    this.risc.stepCycles(cycles)
+  }
+
   /* ---------------------------------------------------------------- */
   /* Time base and execution                                           */
   /* ---------------------------------------------------------------- */
@@ -1472,6 +1560,31 @@ export class Board {
     sim.runUntil(t0 + 5 * step + 180)
     this.pulseCount += 1
     this.ticks += 1
+
+    // 扩展区端口读写：dvcc 微控下 B1B0=10 的周期（WE=0 读 / WE=1 写）。
+    const extChip = this.extensions.chip
+    if (this.selMicro && this.microMode === 'dvcc' && this.progMode === 'run' && extChip !== 'none') {
+      const f = decodeMicro(this.readMir())
+      if (f.b1 === 1 && f.b0 === 0) {
+        const addr = this.readReg8(n.AR)
+        if (f.we === 1) {
+          const value = this.readByteNets(n.BUS).value
+          this.extensions.writePort(addr, value, this.kd)
+        } else {
+          this.extensions.portAddr = addr
+          this.extensions.lastOp = 'read'
+        }
+      }
+    } else if (!this.selMicro && extChip !== 'none') {
+      this.extensions.portAddr = this.readReg8(n.AR)
+      this.extensions.lastOp = null
+    }
+    if (extChip === 'epm240' && !this.selMicro) {
+      this.extensions.epmLatchA(this.readReg8(n.DR1))
+      this.extensions.epmLatchB(this.readReg8(n.DR2))
+      this.extensions.epmEvaluate(this.ua, this.main.ALUB)
+    }
+    this.extensions.tick(1)
 
     let wroteRom = false
     if (load) this.loadCount += 1
@@ -1606,16 +1719,18 @@ export class Board {
     const shift = L(n.E.SR_OE_N) === L0
     const ram = L(n.RAM_CS_N) === L0 && L(n.RAM_OE_N) === L0 && L(n.RAM_WE_N) === L1
     const pc = L(n.PC_BUF_OE_N) === L0
+    const ext = L(n.E.EXT_OE_N) === L0
     const r0 = L(n.R0_BUF_OE_N) === L0
     const r1 = L(n.R1_BUF_OE_N) === L0
     const r2 = L(n.R2_BUF_OE_N) === L0
-    const count = [sw, alu, shift, ram, pc, r0, r1, r2].filter(Boolean).length
+    const count = [sw, alu, shift, ram, pc, ext, r0, r1, r2].filter(Boolean).length
     const drivers: BusDriverState = {
       sw,
       alu,
       shift,
       ram,
       pc,
+      ext,
       r0,
       r1,
       r2,
@@ -1685,6 +1800,8 @@ export class Board {
       ram: this.sram.dump(),
       drivers,
       highDrivers: { alu },
+      ext: this.extensions.snapshot(),
+      risc: this.risc.snapshot(),
       t: [L(n.T[0]), L(n.T[1]), L(n.T[2]), L(n.T[3])],
       pulseCount: this.pulseCount,
       loadCount: this.loadCount,
