@@ -162,6 +162,7 @@ export class Simulator {
   private watched = new Set<number>()
   private wave: WaveEvent[] = []
   private waveLimit = 40000
+  private waveStart = 0
   private nextDriverKey = 1
   readonly devices: Device[] = []
   private deviceByRef = new Map<string, Device>()
@@ -316,9 +317,11 @@ export class Simulator {
 
   private onChange(net: number, level: Level) {
     if (this.watched.has(net)) {
-      this.wave.push({ t: this.time, net, level })
-      if (this.wave.length > this.waveLimit) {
-        this.wave.splice(0, this.wave.length - this.waveLimit)
+      const event = { t: this.time, net, level }
+      if (this.wave.length < this.waveLimit) this.wave.push(event)
+      else {
+        this.wave[this.waveStart] = event
+        this.waveStart = (this.waveStart + 1) % this.waveLimit
       }
     }
     for (const device of this.fanout[net]) {
@@ -351,7 +354,8 @@ export class Simulator {
   }
 
   waveEvents(): WaveEvent[] {
-    return this.wave
+    if (this.waveStart === 0) return this.wave
+    return [...this.wave.slice(this.waveStart), ...this.wave.slice(0, this.waveStart)]
   }
 
   at(t: number, run: () => void) {
