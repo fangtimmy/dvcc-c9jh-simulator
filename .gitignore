@@ -3,7 +3,8 @@ dist
 .DS_Store
 *.local
 coverage
-/docs/photos/
+/docs/photos/*.jpg
+/docs/photos/*.jpeg
 .venv/
 public/photos/
 __pycache__/

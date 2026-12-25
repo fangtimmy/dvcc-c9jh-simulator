@@ -12,12 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'public' / 'skeuo'
 SIZE = (2200, 1620)
 MAIN = ('LDPC', 'PCB', 'WE', 'CE', 'LOAD', 'LDAR', 'SWB', 'AR', 'LDDR2', 'LDDR1', '299B', 'ALUB')
-# Original photographs are archived locally under docs/photos/. Only their
-# measured coordinates are required to regenerate the panel.
+# Sanitized lossless copies live under docs/photos/. Only their measured
+# coordinates are required to regenerate the panel.
 REFERENCES = [
-    ('IMG20261224195941.jpg', 34, 675, [(306.6, 496.7), (1702.6, 521.6), (1770, 3755.7), (139.8, 3766.6)]),
-    ('IMG20261224195944.jpg', 675, 1394, [(637.9, 539.4), (2198.8, 513), (2331.5, 3746.1), (516.1, 3767.2)]),
-    ('IMG20261224195946.jpg', 1394, 2165, [(895.2, 470), (2581.2, 404.8), (2810.5, 3736.1), (843, 3770.2)]),
+    ('IMG20261224195941.jxl', 34, 675, [(306.6, 496.7), (1702.6, 521.6), (1770, 3755.7), (139.8, 3766.6)]),
+    ('IMG20261224195944.jxl', 675, 1394, [(637.9, 539.4), (2198.8, 513), (2331.5, 3746.1), (516.1, 3767.2)]),
+    ('IMG20261224195946.jxl', 1394, 2165, [(895.2, 470), (2581.2, 404.8), (2810.5, 3736.1), (843, 3770.2)]),
 ]
 MEASUREMENTS = {
     'main': (2, [[1034, 895], [1170, 890], [1305, 885], [1441, 880], [1576, 875], [1710, 871], [1847, 866], [1981, 861], [2118, 856], [2255, 851], [2388, 846], [2525, 841]]),
