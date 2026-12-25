@@ -134,7 +134,7 @@
 }
 @media(prefers-reduced-motion:reduce) { .sk-desk *, .sk-desk *::before, .sk-desk *::after { animation:none!important; transition:none!important } }
 
-.sk-tool-launcher { position:fixed; z-index:8; right:12px; bottom:6px; display:flex; gap:6px; padding:6px; border:1px solid #45483f; border-radius:5px; background:#252a26d9; box-shadow:0 3px 12px #0008; backdrop-filter:blur(4px) }
+.sk-tool-launcher { position:fixed; z-index:8; right:12px; bottom:6px; display:flex; gap:6px; padding:6px; border:1px solid #45483f; border-radius:5px; background:#252a26f2; box-shadow:0 3px 12px #0008 }
 .sk-tool-launcher button { padding:6px 9px; border:1px solid #77796d; border-radius:3px; background:linear-gradient(#eee9d8,#bdbbae); color:#353932; font:12px var(--sans); box-shadow:inset 0 1px #fff8 }
 .sk-tool-launcher button:hover { background:#f3e4b5 }
 @media(max-width:600px) { .sk-tool-launcher { right:8px; bottom:8px; gap:3px; padding:4px } .sk-tool-launcher button { padding:5px 6px; font-size:11px } }

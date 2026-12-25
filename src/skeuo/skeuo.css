@@ -37,6 +37,7 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
 .sk-viewport[data-zoomed=true]:active { cursor:grabbing }
 .sk-cabinet {
   position:relative; width:var(--case); isolation:isolate;
+  will-change:transform; backface-visibility:hidden;
   padding:calc(var(--case) * .011); border-radius:1.3%;
   background:linear-gradient(90deg,transparent,#fff8 2%,transparent 29%,#0001 91%,#fff6 98%,transparent),
     repeating-linear-gradient(#fff3 0 1px,transparent 1px 3px),#9d9d93;
@@ -72,6 +73,9 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
   border-radius:4%; transition:filter 100ms;
 }
 .sk-switch > svg { display:block; width:100%; height:100%; overflow:visible; pointer-events:none; filter:drop-shadow(1px 2px 1.3px #11100da8) }
+.sk-viewport[data-interacting=true] .sk-switch > svg,
+.sk-viewport[data-interacting=true] .sk-output .sk-lit,
+.sk-viewport[data-interacting=true] .sk-led[data-level='2'] { filter:none }
 .sk-switch .sk-traveller { transform:translateY(57px); transition:transform 90ms ease-out }
 .sk-switch[data-value='1'] .sk-traveller,.sk-switch[data-value=write] .sk-traveller,
 .sk-switch[data-control='reset']:active .sk-traveller { transform:translateY(25px) }

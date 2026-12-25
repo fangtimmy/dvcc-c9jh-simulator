@@ -101,17 +101,50 @@ function useCamera(ref: Ref<Camera>) {
   const pose = useRef({ scale: 1, left: 0, top: 0 })
   const pointers = useRef(new Map<number, Point>())
   const moved = useRef(false)
+  const pendingFrame = useRef(0)
+  const interactingTimer = useRef(0)
+  const located = useRef<number | undefined>(undefined)
+  const atOverview = useRef(true)
+
+  function paint() {
+    const frame = cabinet.current
+    const view = viewport.current
+    if (!frame || !view) return
+    const { scale, left, top } = pose.current
+    frame.style.transform = 'translate3d(' + left + 'px,' + top + 'px,0) scale(' + scale + ')'
+    const zoomed = String(!atOverview.current && (scale !== 1 || left !== 0 || top !== 0))
+    if (view.dataset.zoomed !== zoomed) view.dataset.zoomed = zoomed
+  }
+
+  function flush() {
+    if (pendingFrame.current) {
+      cancelAnimationFrame(pendingFrame.current)
+      pendingFrame.current = 0
+    }
+    paint()
+  }
+
+  function markInteracting() {
+    const view = viewport.current
+    if (!view) return
+    view.dataset.interacting = 'true'
+    window.clearTimeout(interactingTimer.current)
+    interactingTimer.current = window.setTimeout(() => {
+      if (viewport.current) delete viewport.current.dataset.interacting
+    }, 160)
+  }
 
   function move(scale: number, left: number, top: number) {
-    const frame = cabinet.current!
-    const view = viewport.current!
     atOverview.current = false
     pose.current = { scale, left, top }
-    frame.style.transform = 'translate(' + left + 'px,' + top + 'px) scale(' + scale + ')'
-    view.dataset.zoomed = String(scale !== 1 || left !== 0 || top !== 0)
+    if (!pendingFrame.current) pendingFrame.current = requestAnimationFrame(() => {
+      pendingFrame.current = 0
+      paint()
+    })
   }
 
   function zoom(factor: number, clientX?: number, clientY?: number) {
+    markInteracting()
     const { scale, left, top } = pose.current
     const next = Math.max(0.35, Math.min(7, scale * factor))
     const bounds = viewport.current!.getBoundingClientRect()
@@ -120,8 +153,6 @@ function useCamera(ref: Ref<Camera>) {
     move(next, focusX + (left - focusX) * next / scale, focusY + (top - focusY) * next / scale)
   }
 
-  const located = useRef<number | undefined>(undefined)
-  const atOverview = useRef(true)
   function fit() {
     const view = viewport.current
     const frame = cabinet.current
@@ -134,6 +165,7 @@ function useCamera(ref: Ref<Camera>) {
 
   function locate(targetIds: string[]) {
     const frame = cabinet.current!
+    flush()
     const ids = new Set(targetIds)
     const controls = Array.from(frame.querySelectorAll<HTMLElement>('[data-control],[data-led],[data-reading]'))
       .filter(element => ids.has(element.dataset.control ?? element.dataset.led ?? element.dataset.reading!))
@@ -172,7 +204,12 @@ function useCamera(ref: Ref<Camera>) {
       zoom(Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0022)), event.clientX, event.clientY)
     }
     view.addEventListener('wheel', onWheel, { passive: false })
-    return () => { view.removeEventListener('wheel', onWheel); window.clearTimeout(located.current) }
+    return () => {
+      view.removeEventListener('wheel', onWheel)
+      window.clearTimeout(located.current)
+      window.clearTimeout(interactingTimer.current)
+      if (pendingFrame.current) cancelAnimationFrame(pendingFrame.current)
+    }
   }, [])
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
@@ -195,6 +232,7 @@ function useCamera(ref: Ref<Camera>) {
     if (other) {
       zoom(distance(point, other) / Math.max(1, distance(last, other)), other[0], other[1])
     } else {
+      markInteracting()
       const { scale, left, top } = pose.current
       move(scale, left + point[0] - last[0], top + point[1] - last[1])
     }
