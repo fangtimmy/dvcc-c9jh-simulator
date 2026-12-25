@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { getLab } from '../labs'
 import { board, useApp } from '../store'
 import { Board, Corners, type Camera } from './Board'
 import { hex, modeNames } from './panel'
-import { Manual } from './Paper'
-import { Programmer, Scope } from './Instruments'
 import './skeuo.css'
+import './floating.css'
+
+const Manual = lazy(() => import('./Paper').then(module => ({ default: module.Manual })))
+const Scope = lazy(() => import('./Instruments').then(module => ({ default: module.Scope })))
+const Programmer = lazy(() => import('./Instruments').then(module => ({ default: module.Programmer })))
 
 const tools = {
   manual: ['指导书', 'H'],
@@ -27,7 +30,10 @@ function toggleRun() {
 }
 
 function Display({ reading }: { reading: string }) {
-  const { labId, snapshot: snap, selectedStep, autoRunning } = useApp()
+  const labId = useApp(state => state.labId)
+  const snap = useApp(state => state.snapshot)
+  const selectedStep = useApp(state => state.selectedStep)
+  const autoRunning = useApp(state => state.autoRunning)
   const lab = getLab(labId)
   const bus = (byte: typeof snap.busLow) => byte.unknown ? 'XX' : hex(byte.value)
   const status = autoRunning ? '连续' : snap.runControl === 'stop' ? '停止' : snap.progMode === 'run' ? '单步' : modeNames[snap.progMode]
@@ -61,8 +67,10 @@ function RateDial() {
   )
 }
 
-function Console({ camera, reading, open }: { camera: RefObject<Camera | null>; reading: string; open: (tool: Tool) => void }) {
-  const { pulse, resetSystem, autoRunning } = useApp()
+const Console = memo(function Console({ camera, reading, open }: { camera: RefObject<Camera | null>; reading: string; open: (tool: Tool) => void }) {
+  const pulse = useApp(state => state.pulse)
+  const resetSystem = useApp(state => state.resetSystem)
+  const autoRunning = useApp(state => state.autoRunning)
   return (
     <aside className="sk-console" aria-label="控制台">
       <Corners />
@@ -90,33 +98,93 @@ function Console({ camera, reading, open }: { camera: RefObject<Camera | null>; 
       </div>
     </aside>
   )
-}
+})
 
-function ToolWindow({ tool, close }: { tool: Tool; close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
+const ToolWindow = memo(function ToolWindow({ tool, close, camera, order, front, layout }: { tool: Tool; close: (tool: Tool) => void; camera: RefObject<Camera | null>; order: number; front: (tool: Tool) => void; layout: () => void }) {
+  const ref = useRef<HTMLElement>(null)
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const [minimized, setMinimized] = useState(false)
+  const position = useRef({ left: tool === 'manual' ? 22 : tool === 'scope' ? 430 : 470, top: tool === 'manual' ? 16 : tool === 'scope' ? 48 : 86 })
   useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
-  return (
-    <dialog className={'sk-window sk-window-' + tool} ref={ref} aria-label={tools[tool][0]} onCancel={close}
-      onClick={event => { if (event.target === ref.current) close() }}>
-      <div className={'sk-sheet ' + (tool === 'manual' ? 'sk-paper' : 'sk-instrument')}>
-        <button className="sk-close" aria-label="关闭" title="关闭 · Esc" onClick={close}>×</button>
-        {tool === 'manual' && <Manual />}
+    const constrain = () => {
+      const element = ref.current!
+      const left = Math.max(8, Math.min(position.current.left, window.innerWidth - element.offsetWidth - 8))
+      const top = Math.max(8, Math.min(position.current.top, window.innerHeight - element.offsetHeight - 8))
+      position.current = { left, top }
+      element.style.left = left + 'px'
+      element.style.top = top + 'px'
+    }
+    constrain()
+    const observer = new ResizeObserver(layout)
+    observer.observe(ref.current!)
+    window.addEventListener('resize', constrain)
+    return () => { window.removeEventListener('resize', constrain); observer.disconnect() }
+  }, [layout])
+  return <section ref={ref} role="dialog" aria-modal={false} aria-label={tools[tool][0]}
+    className={'sk-window sk-floating sk-window-' + tool + (minimized ? ' sk-minimized' : '')}
+    style={{ zIndex: 10 + order, left: position.current.left, top: position.current.top }} onPointerDown={() => front(tool)}>
+    <div className="sk-window-bar"
+      onPointerDown={event => {
+        if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return
+        const bounds = ref.current!.getBoundingClientRect()
+        drag.current = { x: event.clientX, y: event.clientY, left: bounds.left, top: bounds.top }
+        event.currentTarget.setPointerCapture(event.pointerId)
+        event.preventDefault()
+      }}
+      onPointerMove={event => {
+        if (!drag.current) return
+        const element = ref.current!
+        const left = Math.max(8, Math.min(drag.current.left + event.clientX - drag.current.x, window.innerWidth - element.offsetWidth - 8))
+        const top = Math.max(8, Math.min(drag.current.top + event.clientY - drag.current.y, window.innerHeight - 42))
+        position.current = { left, top }
+        element.style.left = left + 'px'
+        element.style.top = top + 'px'
+      }} onLostPointerCapture={() => { drag.current = null; layout() }}>
+      <span>{tools[tool][0]}</span><small>拖动标题栏 · 右下角调整大小</small>
+      <button aria-label={minimized ? '展开' + tools[tool][0] : '收起' + tools[tool][0]} onClick={() => setMinimized(value => !value)}>{minimized ? '□' : '−'}</button>
+      <button aria-label={'关闭' + tools[tool][0]} title="关闭 · Esc" onClick={() => close(tool)}>×</button>
+    </div>
+    <div className={'sk-sheet ' + (tool === 'manual' ? 'sk-paper' : 'sk-instrument')} hidden={minimized}>
+      <Suspense fallback={<div className="sk-tool-loading">正在打开…</div>}>
+        {tool === 'manual' && <Manual camera={camera} />}
         {tool === 'scope' && <Scope />}
         {tool === 'programmer' && <Programmer />}
-      </div>
-    </dialog>
-  )
+      </Suspense>
+    </div>
+  </section>
+})
+
+function Notice() {
+  const toast = useApp(state => state.toast)
+  const dismissToast = useApp(state => state.dismissToast)
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(dismissToast, 5000)
+    return () => window.clearTimeout(timer)
+  }, [toast, dismissToast])
+  return toast && toast.tone !== 'info' ? <button className="sk-notice" role="status" onClick={dismissToast}>{toast.text}</button> : null
+}
+
+function ToolLauncher({ open }: { open: (tool: Tool) => void }) {
+  return <nav className="sk-tool-launcher" aria-label="浮动工具">
+    {(Object.keys(tools) as Tool[]).map(tool => <button key={tool} onClick={() => open(tool)}>{tools[tool][0]}</button>)}
+  </nav>
 }
 
 export function SkeuoApp() {
-  const [tool, setTool] = useState<Tool | null>(null)
+  const [windows, setWindows] = useState<Tool[]>([])
   const [reading, indicate] = useState('')
   const camera = useRef<Camera>(null)
-  const { initApp, autoRunning, speedMs, toast, dismissToast } = useApp()
+  const initApp = useApp(state => state.initApp)
+  const autoRunning = useApp(state => state.autoRunning)
+  const speedMs = useApp(state => state.speedMs)
+  const open = useCallback((tool: Tool) => setWindows(current => current.at(-1) === tool ? current : [...current.filter(item => item !== tool), tool]), [])
+  const close = useCallback((tool: Tool) => setWindows(current => current.filter(item => item !== tool)), [])
+  const layout = useCallback(() => window.requestAnimationFrame(() => camera.current?.avoid()), [])
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => camera.current?.avoid())
+    return () => window.cancelAnimationFrame(frame)
+  }, [windows])
 
   useEffect(() => {
     board.sim.watch(Array.from({ length: 8 }, (_, bit) => 'BUS' + bit))
@@ -133,29 +201,24 @@ export function SkeuoApp() {
   }, [autoRunning, speedMs])
 
   useEffect(() => {
-    if (!toast) return
-    const timer = window.setTimeout(dismissToast, 3200)
-    return () => window.clearTimeout(timer)
-  }, [toast, dismissToast])
-
-  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.isComposing) return
       if ((event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]')) return
+      if ((event.target as HTMLElement)?.closest('button') && (event.key === ' ' || event.key === 'Enter')) return
       const key = event.key.toUpperCase()
       const state = useApp.getState()
       if (key === ' ') {
         event.preventDefault()
         state.pulse()
       } else if (key === 'R') toggleRun()
-      else if (key === 'E') setTool(null)
+      else if (key === 'E' || key === 'ESCAPE') setWindows(current => current.slice(0, -1))
       else if (key === '0') camera.current?.fit()
       else if (key === '+' || key === '=') camera.current?.zoom(1.3)
       else if (key === '-') camera.current?.zoom(0.77)
       else if (/^[1-9]$/.test(key)) state.selectLab('lab' + key)
       else {
         const match = (Object.keys(tools) as Tool[]).find(item => tools[item][1] === key)
-        if (match) setTool(current => current === match ? null : match)
+        if (match) setWindows(current => current.includes(match) ? current.filter(item => item !== match) : [...current, match])
       }
     }
     window.addEventListener('keydown', onKey)
@@ -164,10 +227,11 @@ export function SkeuoApp() {
 
   return (
     <main className="sk-desk">
-      <Board camera={camera} indicate={indicate} />
-      <Console camera={camera} reading={reading} open={setTool} />
-      {tool && <ToolWindow tool={tool} close={() => setTool(null)} />}
-      {!tool && toast && toast.tone !== 'info' && <button className="sk-notice" role="status" onClick={dismissToast}>{toast.text}</button>}
+      <Board camera={camera} indicate={indicate} guided={windows.includes('manual')} />
+      <ToolLauncher open={open} />
+      <p className="sk-canvas-help">拖动画布移动 · 滚轮缩放 · 全景还原</p>
+      {windows.map((tool, order) => <ToolWindow key={tool} tool={tool} order={order} camera={camera} front={open} close={close} layout={layout} />)}
+      <Notice />
     </main>
   )
 }
