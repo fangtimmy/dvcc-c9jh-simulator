@@ -3,7 +3,8 @@ dist
 .DS_Store
 *.local
 coverage
-*.tsbuildinfo
 /docs/photos/
 .venv/
 public/photos/
+__pycache__/
+.playwright-mcp/

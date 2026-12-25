@@ -1,0 +1,9 @@
+[project]
+name = "dvcc-tools"
+version = "0.0.0"
+description = "DVCC-2012 测绘、矢量底板生成与手册转换脚本（不参与运行时）"
+requires-python = ">=3.12"
+dependencies = ["numpy", "opencv-python-headless"]
+
+[tool.uv]
+package = false
