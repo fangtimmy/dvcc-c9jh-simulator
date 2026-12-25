@@ -34,7 +34,27 @@ function Output({ map }: { map: PanelMap }) {
 const Panel = memo(function Panel({ map, indicate, guided }: { map: PanelMap; indicate: (value: string) => void; guided: boolean }) {
   const action = useApp(state => state.guideIndex === state.guideHistory.length ? state.pages[state.guideIndex]?.action : undefined)
   const highlighted = new Set(guided && action ? actionControls(action) : [])
+  const boardRef = useRef<HTMLImageElement>(null)
+  const previewRef = useRef<HTMLCanvasElement>(null)
   const { width, height } = map.image
+  useEffect(() => {
+    let cancelled = false
+    const image = boardRef.current
+    const canvas = previewRef.current
+    if (!image || !canvas) return
+    image.decode()
+      .then(() => createImageBitmap(image, { resizeWidth: width * 2, resizeHeight: height * 2 }))
+      .then(bitmap => {
+        if (cancelled) { bitmap.close(); return }
+        canvas.width = bitmap.width
+        canvas.height = bitmap.height
+        canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
+        bitmap.close()
+        canvas.parentElement!.dataset.preview = 'true'
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [width, height])
   const positions = useMemo(() => {
     const position = ([left, top, span, rise]: Rect): CSSProperties => ({
       left: percent(left, width), top: percent(top, height), width: percent(span, width), height: percent(rise, height),
@@ -50,7 +70,8 @@ const Panel = memo(function Panel({ map, indicate, guided }: { map: PanelMap; in
   return (
     <div className="sk-panel" style={{ aspectRatio: width / height }} onPointerLeave={() => indicate('')}>
       <Parts />
-      <img src={boardImage} alt="DVCC-2012 计算机组成与系统结构实验箱" draggable={false} onError={event => { event.currentTarget.hidden = true }} />
+      <img ref={boardRef} className="sk-board" src={boardImage} alt="DVCC-2012 计算机组成与系统结构实验箱" draggable={false} onError={event => { event.currentTarget.hidden = true }} />
+      <canvas ref={previewRef} className="sk-board-preview" aria-hidden="true" />
       {map.switches.map(({ id }, index) => <PanelControl key={id} id={id} style={positions.controls[index]} indicate={indicate} highlighted={highlighted.has(id)} />)}
       {map.leds.map(({ id, color }, index) => <PanelLed key={id} id={id} color={color} style={positions.leds[index]} indicate={indicate} />)}
       <Output map={map} />
@@ -111,7 +132,7 @@ function useCamera(ref: Ref<Camera>) {
     const view = viewport.current
     if (!frame || !view) return
     const { scale, left, top } = pose.current
-    frame.style.transform = 'translate3d(' + left + 'px,' + top + 'px,0) scale(' + scale + ')'
+    frame.style.transform = 'translate(' + left + 'px,' + top + 'px) scale(' + scale + ')'
     const zoomed = String(!atOverview.current && (scale !== 1 || left !== 0 || top !== 0))
     if (view.dataset.zoomed !== zoomed) view.dataset.zoomed = zoomed
   }

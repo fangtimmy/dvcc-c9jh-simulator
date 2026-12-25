@@ -37,7 +37,6 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
 .sk-viewport[data-zoomed=true]:active { cursor:grabbing }
 .sk-cabinet {
   position:relative; width:var(--case); isolation:isolate;
-  will-change:transform; backface-visibility:hidden;
   padding:calc(var(--case) * .011); border-radius:1.3%;
   background:linear-gradient(90deg,transparent,#fff8 2%,transparent 29%,#0001 91%,#fff6 98%,transparent),
     repeating-linear-gradient(#fff3 0 1px,transparent 1px 3px),#9d9d93;
@@ -65,6 +64,9 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
 .sk-panel::after { content:''; position:absolute; inset:0; pointer-events:none; background:linear-gradient(117deg,#ffffed0c,transparent 37%,#0002 92%); box-shadow:inset 0 0 6px #09212a80 }
 .sk-panel > img, .sk-output { width:100%; height:100%; display:block; pointer-events:none }
 .sk-panel > img[hidden],.sk-definitions { position:absolute; width:0; height:0 }
+.sk-panel > .sk-board-preview { display:none; position:absolute; inset:0; width:100%; height:100% }
+.sk-viewport[data-interacting=true] .sk-panel[data-preview=true] > .sk-board { display:none }
+.sk-viewport[data-interacting=true] .sk-panel[data-preview=true] > .sk-board-preview { display:block }
 .sk-missing { display:grid; place-items:center; font:bold 18px var(--mono); color:white }
 .sk-output { position:absolute; inset:0; fill:#4a2420 }
 .sk-output .sk-lit { fill:#ff6338; stroke:#ff9556; stroke-width:.7; filter:drop-shadow(0 0 2px #ff280a) drop-shadow(0 0 6px #ff2608) }
@@ -73,9 +75,7 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
   border-radius:4%; transition:filter 100ms;
 }
 .sk-switch > svg { display:block; width:100%; height:100%; overflow:visible; pointer-events:none; filter:drop-shadow(1px 2px 1.3px #11100da8) }
-.sk-viewport[data-interacting=true] .sk-switch > svg,
-.sk-viewport[data-interacting=true] .sk-output .sk-lit,
-.sk-viewport[data-interacting=true] .sk-led[data-level='2'] { filter:none }
+.sk-viewport[data-interacting=true] .sk-cabinet { will-change:transform }
 .sk-switch .sk-traveller { transform:translateY(57px); transition:transform 90ms ease-out }
 .sk-switch[data-value='1'] .sk-traveller,.sk-switch[data-value=write] .sk-traveller,
 .sk-switch[data-control='reset']:active .sk-traveller { transform:translateY(25px) }
