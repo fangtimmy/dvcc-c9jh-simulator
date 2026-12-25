@@ -63,10 +63,37 @@ export interface Camera {
   fit(): void
   zoom(factor: number): void
   locate(ids: string[]): void
-  avoid(): void
 }
 
 const distance = (first: Point, second: Point) => Math.hypot(first[0] - second[0], first[1] - second[1])
+
+function availableArea(view: HTMLElement, frame: HTMLElement) {
+  const { width, height, left, top } = view.getBoundingClientRect()
+  const manual = view.parentElement?.querySelector('.sk-window-manual:not(.sk-minimized)')?.getBoundingClientRect()
+  let x = 0
+  let y = 0
+  if (manual) {
+    const gap = 16
+    if (width >= height || manual.width < width / 2) {
+      const right = manual.right - left + gap
+      const before = manual.left - left - gap
+      x = width - right >= before ? right / 2 : (before - width) / 2
+    } else {
+      const bottom = manual.bottom - top + gap
+      const above = manual.top - top - gap
+      y = height - bottom >= above ? bottom / 2 : (above - height) / 2
+    }
+  }
+  const availableWidth = width - 2 * Math.abs(x)
+  const availableHeight = height - 2 * Math.abs(y)
+  if (availableWidth < width * .25 || availableHeight < height * .25) {
+    return { x: 0, y: 0, width, height, scale: 1 }
+  }
+  return {
+    x, y, width: availableWidth, height: availableHeight,
+    scale: Math.min(1, availableWidth / frame.offsetWidth, availableHeight / frame.offsetHeight),
+  }
+}
 
 function useCamera(ref: Ref<Camera>) {
   const viewport = useRef<HTMLDivElement>(null)
@@ -78,6 +105,7 @@ function useCamera(ref: Ref<Camera>) {
   function move(scale: number, left: number, top: number) {
     const frame = cabinet.current!
     const view = viewport.current!
+    atOverview.current = false
     pose.current = { scale, left, top }
     frame.style.transform = 'translate(' + left + 'px,' + top + 'px) scale(' + scale + ')'
     view.dataset.zoomed = String(scale !== 1 || left !== 0 || top !== 0)
@@ -93,79 +121,48 @@ function useCamera(ref: Ref<Camera>) {
   }
 
   const located = useRef<number | undefined>(undefined)
-  function safeArea(view: HTMLElement) {
-    const bounds = view.getBoundingClientRect()
-    let left = 0, top = 0, right = bounds.width, bottom = bounds.height
-    const windows = Array.from(document.querySelectorAll<HTMLElement>('.sk-window:not(.sk-minimized)'))
-    for (const window of windows) {
-      const rect = window.getBoundingClientRect()
-      if (rect.right <= bounds.left || rect.left >= bounds.right || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue
-      const centerX = (rect.left + rect.right) / 2
-      const centerY = (rect.top + rect.bottom) / 2
-      if (centerX <= bounds.left + bounds.width / 2) left = Math.max(left, Math.min(bounds.width * .48, rect.right - bounds.left + 12))
-      else right = Math.min(right, Math.max(bounds.width * .52, rect.left - bounds.left - 12))
-      if (centerY <= bounds.top + bounds.height / 2) top = Math.max(top, Math.min(bounds.height * .48, rect.bottom - bounds.top + 12))
-      else bottom = Math.min(bottom, Math.max(bounds.height * .52, rect.top - bounds.top - 12))
-    }
-    return { left, top, right, bottom }
-  }
-  function avoid() {
-    const frame = cabinet.current
+  const atOverview = useRef(true)
+  function fit() {
     const view = viewport.current
+    const frame = cabinet.current
     if (!frame || !view) return
-    const area = safeArea(view)
-    const width = Math.max(120, area.right - area.left)
-    const height = Math.max(120, area.bottom - area.top)
-    const scale = Math.max(.35, Math.min(1, width / frame.clientWidth, height / frame.clientHeight))
-    const centerX = (area.left + area.right) / 2 - view.clientWidth / 2
-    const centerY = (area.top + area.bottom) / 2 - view.clientHeight / 2
-    move(scale, centerX, centerY)
-  }
-  function elementBounds(element: HTMLElement, frame: HTMLElement) {
-    let left = 0, top = 0
-    let current: HTMLElement | null = element
-    while (current && current !== frame) {
-      left += current.offsetLeft
-      top += current.offsetTop
-      current = current.offsetParent as HTMLElement | null
-    }
-    return { left, top, right: left + element.offsetWidth, bottom: top + element.offsetHeight }
-  }
-  function locate(targetIds: string[]) {
-      const frame = cabinet.current!
-      const view = viewport.current!
-      const ids = new Set(targetIds)
-      const controls = Array.from(frame.querySelectorAll<HTMLElement>('[data-control],[data-led],[data-reading]')).filter(element => ids.has(element.dataset.control ?? element.dataset.led ?? element.dataset.reading!))
-      if (!controls.length) return
-      const bounds = controls.map(element => elementBounds(element, frame))
-      const left = Math.min(...bounds.map(item => item.left))
-      const top = Math.min(...bounds.map(item => item.top))
-      const right = Math.max(...bounds.map(item => item.right))
-      const bottom = Math.max(...bounds.map(item => item.bottom))
-      const area = safeArea(view)
-      const scale = Math.max(.65, Math.min(1, (area.right - area.left) / (right - left + 180), (area.bottom - area.top) / (bottom - top + 180)))
-      move(scale, 0, 0)
-      const viewRect = view.getBoundingClientRect()
-      const targetX = viewRect.left + (area.left + area.right) / 2
-      const targetY = viewRect.top + (area.top + area.bottom) / 2
-      const visible = controls.reduce((result, element) => {
-        const rect = element.getBoundingClientRect()
-        result.left = Math.min(result.left, rect.left)
-        result.top = Math.min(result.top, rect.top)
-        result.right = Math.max(result.right, rect.right)
-        result.bottom = Math.max(result.bottom, rect.bottom)
-        return result
-      }, { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity })
-      move(scale, targetX - (visible.left + visible.right) / 2, targetY - (visible.top + visible.bottom) / 2)
-      window.clearTimeout(located.current)
-      frame.querySelectorAll('[data-located]').forEach(element => element.removeAttribute('data-located'))
-      controls.forEach(element => { element.dataset.located = 'true' })
-      located.current = window.setTimeout(() => controls.forEach(element => element.removeAttribute('data-located')), 3000)
+    const area = availableArea(view, frame)
+    move(area.scale, area.x, area.y)
+    atOverview.current = true
+    view.dataset.zoomed = 'false'
   }
 
-  useImperativeHandle(ref, () => ({
-    fit: () => move(1, 0, 0), zoom, locate, avoid,
-  }))
+  function locate(targetIds: string[]) {
+    const frame = cabinet.current!
+    const ids = new Set(targetIds)
+    const controls = Array.from(frame.querySelectorAll<HTMLElement>('[data-control],[data-led],[data-reading]'))
+      .filter(element => ids.has(element.dataset.control ?? element.dataset.led ?? element.dataset.reading!))
+    if (!controls.length) return
+    const area = availableArea(viewport.current!, frame)
+    const bounds = frame.getBoundingClientRect()
+    const rects = controls.map(control => control.getBoundingClientRect())
+    const left = Math.min(...rects.map(rect => rect.left))
+    const right = Math.max(...rects.map(rect => rect.right))
+    const top = Math.min(...rects.map(rect => rect.top))
+    const bottom = Math.max(...rects.map(rect => rect.bottom))
+    const current = pose.current.scale
+    const scale = Math.min(area.scale * 1.35, 1,
+      area.width * current / (right - left), area.height * current / (bottom - top))
+    // Keep the surrounding circuitry visible when locating an edge control.
+    function offset(center: number, target: number, size: number, available: number) {
+      const limit = Math.max(0, (size * scale / current - available) / 2)
+      return Math.max(-limit, Math.min(limit, (center - target) * scale / current))
+    }
+    const x = offset(bounds.left + bounds.width / 2, (left + right) / 2, bounds.width, area.width)
+    const y = offset(bounds.top + bounds.height / 2, (top + bottom) / 2, bounds.height, area.height)
+    move(scale, area.x + x, area.y + y)
+    window.clearTimeout(located.current)
+    frame.querySelectorAll('[data-located]').forEach(element => element.removeAttribute('data-located'))
+    controls.forEach(element => { element.dataset.located = 'true' })
+    located.current = window.setTimeout(() => controls.forEach(element => element.removeAttribute('data-located')), 3000)
+  }
+
+  useImperativeHandle(ref, () => ({ fit, zoom, locate }))
 
   useEffect(() => {
     const view = viewport.current!
@@ -174,10 +171,8 @@ function useCamera(ref: Ref<Camera>) {
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
       zoom(Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0022)), event.clientX, event.clientY)
     }
-    const resize = new ResizeObserver(() => zoom(1))
-    resize.observe(view)
     view.addEventListener('wheel', onWheel, { passive: false })
-    return () => { resize.disconnect(); view.removeEventListener('wheel', onWheel); window.clearTimeout(located.current) }
+    return () => { view.removeEventListener('wheel', onWheel); window.clearTimeout(located.current) }
   }, [])
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
@@ -217,8 +212,7 @@ function useCamera(ref: Ref<Camera>) {
       },
       onDoubleClick: (event: React.MouseEvent) => {
         if ((event.target as Element).closest('button')) return
-        const { scale, left, top } = pose.current
-        if (scale !== 1 || left !== 0 || top !== 0) move(1, 0, 0)
+        if (!atOverview.current) fit()
         else zoom(2.4, event.clientX, event.clientY)
       },
     },

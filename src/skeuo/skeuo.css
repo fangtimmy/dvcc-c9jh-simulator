@@ -8,9 +8,8 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
   --mono: 'SFMono-Regular', 'Menlo', 'Liberation Mono', monospace;
   --serif: 'Songti SC', 'STSong', 'SimSun', serif;
   --steel: repeating-linear-gradient(0deg,#fff1 0 1px,#00000004 1px 2px,transparent 2px 4px),linear-gradient(113deg,#cacac4,#efeee5 24%,#dbdcd6 53%,#c7c8c3 89%,#b6b6b0);
-  --gap:clamp(12px,1.8vmin,24px);
-  --tower:clamp(178px,24.5dvh,284px);
-  --case:min(calc((100dvh - 2 * var(--gap) - 8px) * 1.35),calc(100vw - var(--tower) - var(--gap) * 4));
+  --gap:clamp(9px,1.5vmin,18px);
+  --case:min(calc((100dvh - var(--gap) - 58px) * 1.34),calc(100vw - 2 * var(--gap)));
   display:flex;
   width:100%; height:100dvh;
   isolation:isolate; overflow:hidden;
@@ -31,15 +30,14 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
 .sk-desk button:disabled { opacity:.52; cursor:default }
 .sk-desk :is(button,input,select):focus-visible { outline:2px solid #ad4f1c; outline-offset:3px }
 .sk-viewport {
-  display:grid; place-items:center; flex:none;
-  width:calc(var(--case) + var(--gap) * 2); height:100%;
+  display:grid; place-items:center; position:absolute; inset:var(--gap) var(--gap) 58px;
   touch-action:none; cursor:zoom-in;
 }
 .sk-viewport[data-zoomed=true] { cursor:grab }
 .sk-viewport[data-zoomed=true]:active { cursor:grabbing }
 .sk-cabinet {
   position:relative; width:var(--case); isolation:isolate;
-  padding:1.1%; border-radius:1.3%;
+  padding:calc(var(--case) * .011); border-radius:1.3%;
   background:linear-gradient(90deg,transparent,#fff8 2%,transparent 29%,#0001 91%,#fff6 98%,transparent),
     repeating-linear-gradient(#fff3 0 1px,transparent 1px 3px),#9d9d93;
   border:2px solid #696862;
@@ -104,66 +102,12 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
 }
 .sk-led[data-level='3']::before { background:#ffb52b; box-shadow:0 0 6px 2px #ff8b29 }
 .sk-led[data-level='2'] { filter:grayscale(75%) }
-.sk-console,.sk-instrument {
+.sk-instrument {
   position:relative; background:var(--steel); border:2px solid #64655e; border-radius:10px;
   box-shadow:inset 1px 2px 2px #fff,inset -1px -2px 1px #0004,0 0 0 3px #282a27,
     0 2px 0 3px #55554e,0 7px 0 2px #1b1d1a,2px 12px 9px #0009,9px 20px 30px #0007;
 }
-.sk-console {
-  z-index:3; width:var(--tower); height:min(89dvh,calc(var(--tower) * 3.64)); flex:none;
-  display:flex; flex-direction:column; justify-content:space-between;
-  gap:1.4%; padding:clamp(22px,3dvh,35px) calc(var(--tower) * .087);
-  container-type:inline-size;
-}
-.sk-badge { text-align:center; color:#292f2d; text-shadow:0 1px #fff9 }
-.sk-badge b { display:block; font:italic 900 14cqw/1.15 'Arial Black',Arial,sans-serif; letter-spacing:-.045em }
-.sk-badge span { font-size:7.4cqw; font-weight:700; letter-spacing:.11em }
-.sk-lcd-rim {
-  background:linear-gradient(135deg,#232722,#505049 65%,#262723); border-radius:5px;
-  padding:5px; box-shadow:0 -1px 1px 1px #0007,0 2px 1px #fff9;
-}
-.sk-lcd {
-  border-radius:2px; padding:5% 5.5%; color:#222e1c; background:
-    repeating-linear-gradient(90deg,transparent 0 2px,#32412308 2px 3px),
-    repeating-linear-gradient(transparent 0 2px,#3241230f 2px 3px),
-    linear-gradient(140deg,#acb681,#c2c992 58%,#a0ab76);
-  box-shadow:inset 2px 2px 4px #15231299,inset -1px -1px 2px #14180e66,0 1px #ffffff42;
-  font:600 7.8cqw/1.6 var(--mono); white-space:nowrap; text-shadow:1px 1px #15231222;
-}
-.sk-lcd > div { display:flex; align-items:baseline; justify-content:space-between; overflow:hidden }
-.sk-lcd > div:first-child { font-size:7.2cqw; border-bottom:1px solid #1b2a164d; margin-bottom:3%; padding-bottom:3% }
-.sk-lcd .sk-monitor-line { margin-top:3%; padding-top:2%; border-top:1px solid #1b2a164d; letter-spacing:.018em }
-.sk-presses,.sk-run-controls { display:grid; grid-template-columns:1fr 1fr; align-items:end; font-weight:600; font-size:7.9cqw; letter-spacing:.06em; text-shadow:0 1px #fdfbf3 }
-.sk-run-controls { border-bottom:1px solid #777a72; padding-bottom:10%; box-shadow:0 1px #fff9 }
-.sk-press,.sk-rocker,.sk-dial { display:flex; flex-direction:column; align-items:center; gap:5cqw }
-.sk-press i {
-  width:31cqw; border-radius:50%; aspect-ratio:1; position:relative;
-  background:linear-gradient(145deg,#343938,#0a0c0b 62%,#474744);
-  box-shadow:0 1px 1px 2px #1d201f,0 2px 2px 2px #0007,0 -1px 1px 2px #fff8,1px 4px 6px #0007;
-}
-.sk-press i::before {
-  content:''; position:absolute; inset:7%; border-radius:50%; transform:translateY(-6%);
-  background:radial-gradient(ellipse at 30% 18%,#fff,#f3f1e5 52%,#d7d5c7 67%,#bbbcaf 71%,#928e7e 74%);
-  box-shadow:inset 1px 1px 1px #fff8,0 1px #a4a395,0 3px #858071,0 5px #68665c,1px 6px 4px #090909aa;
-}
-.sk-stop i::before {
-  background:radial-gradient(ellipse at 28% 18%,#f46d54,#c5271e 42%,#a21710 67%,#731007 71%,#c1331d 76%);
-  box-shadow:inset 1px 1px 1px #fff7,0 1px #97301e,0 3px #810d07,0 5px #59120b,1px 6px 4px #090909aa;
-}
-.sk-press:active i::before { transform:translateY(3%); box-shadow:inset 0 2px 2px #0004,0 1px 1px #0008 }
-.sk-rocker i {
-  width:22cqw; height:31cqw; position:relative; border:3px solid #252623; border-radius:4px;
-  background:#080807; box-shadow:0 0 1px 1px #0d0e0b,0 -1px 1px #fff,0 3px 3px #0007;
-}
-.sk-rocker i::before {
-  content:'I'; position:absolute; inset:1px; border-radius:3px; color:#dcded3;
-  background:linear-gradient(#61645d 1%,#454741 12%,#3f413b 32%,#191b18 86%,#0d0e0b);
-  box-shadow:inset 0 2px 1px #898b80,inset 0 -1px 1px #111,0 2px 2px #000b;
-  font:600 8cqw/1.65 var(--mono); text-shadow:none;
-}
-.sk-rocker i::after { content:''; position:absolute; width:32%; aspect-ratio:1; border:1.6px solid #cacbc4; bottom:14%; left:34%; border-radius:50% }
-.sk-rocker[aria-checked=true] i::before { background:linear-gradient(#181914,#4a4e47 80%,#5e625a); box-shadow:inset 0 4px 3px #000a,inset 0 -1px #999b8d; color:#fd9265; text-shadow:0 0 6px #ff7755 }
-.sk-dial { position:relative; cursor:ew-resize; font-family:var(--mono); font-size:7.7cqw; letter-spacing:0 }
+.sk-dial { display:flex; flex-direction:column; align-items:center; position:relative; cursor:ew-resize; font-family:var(--mono); font-size:7.7cqw; letter-spacing:0 }
 .sk-dial input { position:absolute; inset:-15% 0 20%; width:100%; margin:0; opacity:0; cursor:ew-resize }
 .sk-dial:focus-within .sk-knob { outline:2px solid #b9642c; outline-offset:3px }
 .sk-dial::before {
@@ -177,69 +121,12 @@ html, body, #root { height:100%; margin:0; overflow:hidden }
   border:1px solid #232421; box-shadow:0 0 0 2px #2b2d27,0 0 0 3px #0002,0 0 6px 3px #0006;
 }
 .sk-knob::after { content:''; width:6%; height:33%; background:#fffdf1; left:47%; top:5%; position:absolute }
-.sk-bank, .sk-zoom { display:grid; gap:9px 7px }
-.sk-bank { grid-template-columns:repeat(3,1fr); gap:9px 5px }
 .sk-desk .sk-key {
   background:linear-gradient(175deg,#f1f0e8,#dfded5 77%,#cecec5);
   border:1px solid #a7a69c; padding:.58em .35em; color:#30302c;
   box-shadow:inset 1px 2px 1px #fff8,inset -1px -1px 1px #8883,0 2px #b7b5ad,0 4px #807e75,0 2px 1px 2px #272821,1px 5px 4px 1px #0005;
   border-radius:4px; font-weight:600; text-shadow:0 1px #fff8; white-space:nowrap;
 }
-.sk-console .sk-bank .sk-key { font-size:7.2cqw; padding-inline:.2em }
-.sk-desk .sk-key:is(:hover,:focus-visible),.sk-press:hover i { filter:brightness(1.05) }
+.sk-desk .sk-key:is(:hover,:focus-visible) { filter:brightness(1.05) }
 .sk-key:active:not(:disabled),.sk-key[aria-pressed=true] { transform:translateY(3px); box-shadow:inset 0 1px 1px #0004,0 0 1px 2px #333 }
-.sk-zoom { grid-template-columns:1fr 1.6fr 1fr; gap:5px; font-size:7.5cqw; margin-bottom:2% }
-.sk-zoom .sk-key { padding:.3em 0; background:linear-gradient(#585954,#383936); border-color:#31332f; color:#f0f1e9; text-shadow:0 1px #222; box-shadow:inset 0 1px 1px #fff4,0 2px #252721,0 1px 1px 2px #1c1c16,0 3px 2px #0005 }
 .sk-desk .sk-notice { position:absolute; z-index:10; bottom:5%; max-width:80%; padding:.9em 1.5em; background:#f5efd2; border:1px solid #948866; color:#7f2715; font-weight:700; box-shadow:0 3px 10px #0007 }
-@media (max-height:724px) and (min-aspect-ratio:6/5) {
-  .sk-desk { --tower:max(154px,25dvh) }
-  .sk-console { height:94dvh; gap:1%; padding-block:18px }
-  .sk-badge span { display:none }
-  .sk-run-controls { padding-bottom:5% }
-}
-@media (max-aspect-ratio:6/5), (max-height:560px) {
-  .sk-desk { --case:min(calc(100vw - 4 * var(--gap)),calc((100dvh - 138px) * 1.34)); flex-direction:column; justify-content:center; gap:var(--gap) }
-  .sk-viewport { height:calc(var(--case) * .746 + var(--gap)); width:100% }
-  .sk-console { height:99px; width:min(98%,900px); flex-direction:row; align-items:center; padding:9px 16px; container-type:normal }
-  .sk-badge { display:none }
-  .sk-console .sk-bank .sk-key,.sk-zoom,.sk-run-controls,.sk-presses,.sk-dial { font-size:12px }
-  .sk-presses,.sk-run-controls { gap:11px; padding:0; border:0; box-shadow:none }
-  .sk-press,.sk-rocker,.sk-dial { gap:6px }
-  .sk-press i { width:34px }
-  .sk-rocker i { width:24px; height:35px }
-  .sk-rocker i::before { font-size:9px }
-  .sk-knob { width:32px }
-  .sk-dial::before { width:42px; top:-5px }
-  .sk-zoom { margin-bottom:0 }
-  .sk-zoom .sk-key { padding:5px }
-  .sk-console .sk-key { padding:4px 7px }
-  .sk-lcd,.sk-lcd > div:first-child { font-size:11px; line-height:1.3; padding:0; margin:0 }
-  .sk-lcd { width:124px; padding:4px }
-  .sk-lcd .sk-monitor-line { display:none }
-}
-@media (max-width:780px) and (max-aspect-ratio:6/5), (max-height:560px) {
-  .sk-console .sk-lcd-rim { display:none }
-}
-@media (max-width:625px) {
-  .sk-console .sk-zoom,.sk-dial { display:none }
-  .sk-run-controls { display:flex }
-  .sk-console { padding-inline:12px }
-}
-@media (max-width:625px) and (min-height:590px) {
-  .sk-desk { --case:calc(100vw - 2 * var(--gap)) }
-  .sk-console {
-    width:min(98%,440px); height:auto; display:grid; grid-template-columns:1.3fr 1fr; gap:18px 14px;
-    padding:21px 18px;
-  }
-  .sk-console .sk-lcd-rim,.sk-console .sk-monitor-line,.sk-dial { display:flex }
-  .sk-lcd { width:100%; padding:6px; font-size:clamp(10px,2.85vw,13px) }
-  .sk-console .sk-lcd-rim { grid-row:1/3; align-self:stretch }
-  .sk-run-controls,.sk-presses { display:grid; gap:4px }
-  .sk-console .sk-bank { grid-template-columns:repeat(3,1fr); grid-column:1/-1 }
-  .sk-console .sk-zoom { display:grid; grid-column:1/-1; grid-template-columns:1fr 1.6fr 1fr }
-  .sk-console .sk-key { padding:7px 4px }
-  .sk-lcd,.sk-lcd > div:first-child { line-height:1.65 }
-  .sk-lcd > div:first-child { padding:5px 0; margin-bottom:8px }
-  .sk-lcd .sk-monitor-line { margin-top:8px; padding-top:5px }
-  .sk-cabinet .sk-screw { display:none }
-}

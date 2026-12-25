@@ -71,4 +71,3 @@ export function ExtensionReadings({ snapshot, labId }: { snapshot: BoardSnapshot
     </>
   )
 }
-
