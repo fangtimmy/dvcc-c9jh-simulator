@@ -19,10 +19,10 @@
 
 ## 重新生成
 
-在项目根目录依次执行下列命令。测量点已存入脚本，重新生成无需读取照片。
+在项目根目录执行 bun run assets，等价于依次执行下列命令。测量点已存入脚本，重新生成无需读取照片。
 
-    uv run --with numpy --with opencv-python-headless python tools/skeuo_assets.py --map-only
-    uv run python tools/vector_panel.py
-    uv run --with numpy --with opencv-python-headless python tools/skeuo_assets.py
+    uv run --project tools python tools/skeuo_assets.py --map-only
+    uv run --project tools python tools/vector_panel.py
+    uv run --project tools python tools/skeuo_assets.py
 
 最后一步同时检查 ID 数量、元件边界、阵列共线、位距、旋转角和笔段范围。
