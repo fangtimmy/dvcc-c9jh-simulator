@@ -3,7 +3,6 @@ import complexCard from '../../docs/manuals/C9JH2014.6/C8JHE3.txt' with { type: 
 import ext8255Card from '../../docs/manuals/C9JH2014.6/C8JHE4.txt' with { type: 'text' }
 import ext8253Card from '../../docs/manuals/C9JH2014.6/C8JHE5.txt' with { type: 'text' }
 import out8212Card from '../../docs/manuals/C9JH2014.6/C8JHE6.txt' with { type: 'text' }
-import adcCard from '../../docs/manuals/C9JH2014.6/0809.txt' with { type: 'text' }
 import dacCard from '../../docs/manuals/C9JH2014.6/0832.txt' with { type: 'text' }
 import riscCard from '../../docs/manuals/C9JH2014.6/RISC-E17.txt' with { type: 'text' }
 import { parseProgram } from './programFile'
@@ -71,13 +70,16 @@ const complexCardData = parseProgram(complexCard)
 const ext8255 = parseProgram(ext8255Card)
 const ext8253 = parseProgram(ext8253Card)
 const out8212 = parseProgram(out8212Card)
-const adc = parseProgram(adcCard)
 const dac = parseProgram(dacCard)
 const risc = parseProgram(riscCard)
 
 export const EXT8255_PROGRAM = { ...ext8255.ram }
 export const EXT8253_PROGRAM = { ...ext8253.ram }
-export const ADC0809_PROGRAM = { ...adc.ram }
+// 实验十二：IN R0(通道); COUT R0,[00] 启动; CIN [00],R0 读采样; COUT R0,[01] 显示; JMP 00H
+export const ADC0809_PROGRAM = {
+  0x00: 0x44, 0x01: 0xf0, 0x02: 0x00, 0x03: 0xe0, 0x04: 0x00,
+  0x05: 0xf0, 0x06: 0x01, 0x07: 0x08, 0x08: 0x00,
+}
 export const DAC0832_PROGRAM = { ...dac.ram }
 export const OUT8212_PROGRAM = { ...out8212.ram }
 export const RISC_PROGRAM = { ...risc.ram }

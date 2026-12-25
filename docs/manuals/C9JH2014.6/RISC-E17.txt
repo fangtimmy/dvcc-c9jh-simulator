@@ -1,5 +1,4 @@
 ; 《组成原理实验箱 C9JH2014.6》实验十七，第 114–115 页，RISC 监控程序
-; https://www.doc88.com/p-5836902664017.html
 ; 指令格式：单字节 MOV/ADD/JMP，双字节 LOAD/STORE（第二字节为直接地址 A）
 ; 寄存器编码 RS/RD：00=R0 01=R1 10=R2 11=AC
 ; 程序：LOAD R0,[10H]; MOV R0,AC; ADD R0,AC; STORE R0,[0AH];
