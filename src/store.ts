@@ -3,6 +3,7 @@ import { Board, type BoardSnapshot, type MainSwitch, type ProgMode, type RunCont
 import { ALL_LABS, getLab, LABS, type Lab, type LabAction } from './labs'
 import { MICRO_COMMENTS, microToHex, decodeMicro, defaultRom, MICRO_ROM_SIZE, type MicroMode } from './sim/microcode'
 import { validateProgram, type ProgramImage } from './sim/programFile'
+import { guidePages, pageReady, type GuidePage } from './learning'
 
 export const board = new Board()
 
@@ -41,6 +42,10 @@ interface AppState {
   autoRunning: boolean
   speedMs: number
   selectedStep: number
+  pages: GuidePage[]
+  guideIndex: number
+  guideCount: number
+  guideHistory: BoardSnapshot[]
   selectedChip: string
   scopeTab: 'scope' | 'trace'
   zoom: number
@@ -71,6 +76,10 @@ interface AppState {
   pulse: () => void
   resetSystem: () => void
   runStep: (index: number) => void
+  runGuideTask: (single?: boolean) => void
+  nextGuidePage: () => void
+  viewGuidePage: (index: number) => void
+  restartGuidePage: () => void
   runAllSteps: () => void
   runUntilOutput: () => void
   startContinuous: () => void
@@ -264,7 +273,7 @@ export const useApp = create<AppState>((set, get) => {
           if (action.type === 'pulses') max = action.count
           if (action.type === 'runUntilOutput') max = action.max ?? 400
           for (let i = 0; i < max; i++) {
-            const before = board.snapshot()
+            const before = collectTrace && board.netLevel('CFG_MICRO') !== 1 ? board.snapshot() : null
             const result = board.pulse()
             if (result.wroteRom) romChanged = true
             if (collectTrace) {
@@ -287,7 +296,7 @@ export const useApp = create<AppState>((set, get) => {
               } else if (after.selMicro) {
                 entries.push(makeMicroTrace(result.executedAddr, after.mir, after))
               } else {
-                entries.push(makeManualTrace(before, after))
+                entries.push(makeManualTrace(before!, after))
               }
             }
             if (action.type === 'runUntilOutput' && result.load) break
@@ -345,16 +354,19 @@ export const useApp = create<AppState>((set, get) => {
     const state = getState()
     const snap = board.snapshot()
     const lab = getLab(state.labId)
-    const stepDone = state.stepDone.slice()
-    const next = stepDone.indexOf(false)
-    if (next >= 0 && lab.steps[next].done(snap)) stepDone[next] = true
+    const stepDone = (extra?.stepDone ?? state.stepDone).slice()
+    const index = extra?.guideIndex ?? state.guideIndex
+    const page = state.pages[index]
+    if (page && !page.action && page.step === stepDone.indexOf(false) && lab.steps[page.step].done(snap)) {
+      stepDone[page.step] = true
+    }
     const finished = { ...state.finished }
     const allDone = lab.steps.length > 0 && stepDone.every(Boolean)
     if (allDone && !finished[lab.id]) {
       finished[lab.id] = true
       saveFinished(finished)
       const toast = { id: toastSeq++, text: `实验${lab.num}「${lab.title}」全部完成`, tone: 'success' as const }
-      set({ snapshot: snap, stepDone, finished, trace: addTrace(state.trace, extraTrace), toast, ...(extra ?? {}) })
+      set({ ...extra, snapshot: snap, stepDone, finished, trace: addTrace(state.trace, extraTrace), toast })
       return
     }
     const autoRunning =
@@ -367,12 +379,12 @@ export const useApp = create<AppState>((set, get) => {
         ? true
         : false
     set({
+      ...extra,
       snapshot: snap,
       stepDone,
       finished,
       trace: addTrace(state.trace, extraTrace),
       autoRunning: extra?.autoRunning ?? autoRunning,
-      ...extra,
     })
   }
 
@@ -389,6 +401,10 @@ export const useApp = create<AppState>((set, get) => {
     autoRunning: false,
     speedMs: 320,
     selectedStep: 0,
+    pages: guidePages(getLab('lab1')),
+    guideIndex: 0,
+    guideCount: 0,
+    guideHistory: [],
     selectedChip: 'U31',
     scopeTab: 'scope',
     zoom: 1,
@@ -426,9 +442,14 @@ export const useApp = create<AppState>((set, get) => {
         trace: [],
         stepDone: new Array(lab.steps.length).fill(false),
         selectedStep: 0,
+        pages: guidePages(lab),
+        guideIndex: 0,
+        guideCount: 0,
+        guideHistory: [],
         autoRunning: false,
         toast: null,
       })
+      board.setExtChip('none')
       executeActions(lab.preset, false)
       set({ snapshot: board.snapshot() })
       get().showToast(`已载入 ${lab.num ? `实验${lab.num} · ` : ''}${lab.title}，接线与初始开关已按预设配置`, 'info')
@@ -503,6 +524,13 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     pulse: () => {
+      const state = get()
+      const page = state.pages[state.guideIndex]
+      const manualPulse = page?.action?.type === 'pulse' || page?.action?.type === 'pulses'
+      if (manualPulse && !state.autoRunning && state.guideIndex === state.guideHistory.length && state.guideCount < page.count) {
+        state.runGuideTask(true)
+        return
+      }
       const entries = executeActions([{ type: 'pulse' }])
       sync(set, get, entries)
     },
@@ -521,7 +549,9 @@ export const useApp = create<AppState>((set, get) => {
         text: '总清 · µPC、PC、AR、IR、DR、R0–R2、OUT、CY、ZI 清零，保留 RAM 和 EEPROM',
         conflict: false,
       }
-      sync(set, get, [entry], { autoRunning: false })
+      const state = get()
+      const resetting = state.pages[state.guideIndex]?.action?.type === 'reset' && state.guideIndex === state.guideHistory.length
+      sync(set, get, [entry], { autoRunning: false, guideCount: resetting ? 1 : state.guideCount })
     },
 
     runStep: (index: number) => {
@@ -533,26 +563,82 @@ export const useApp = create<AppState>((set, get) => {
         state.showToast('请先完成上一步，或使用「一键演示」', 'warn')
         return
       }
-      const entries = executeActions(step.actions)
-      sync(set, get, entries, { selectedStep: index, autoRunning: false, toast: null })
-      if (!step.done(get().snapshot)) state.showToast('实测值与本步预期不符，请核对接线和程序。', 'warn')
+      const first = state.pages.findIndex(page => page.step === index)
+      const history = state.guideHistory.slice(0, first)
+      if (history.length < first) history.push(state.snapshot)
+      const entries: TraceEntry[] = []
+      for (const action of step.actions) {
+        entries.push(...executeActions([action]))
+        if (state.pages[history.length]?.action === action) history.push(board.snapshot())
+      }
+      sync(set, get, entries, {
+        stepDone: state.stepDone.map((done, i) => i < index && done),
+        selectedStep: index, guideIndex: history.length, guideHistory: history,
+        guideCount: 0, autoRunning: false, toast: null,
+      })
+      if (!step.done(get().snapshot)) state.showToast('实测值与预期不符，请核对接线和程序。', 'warn')
+    },
+
+    runGuideTask: (single = false) => {
+      const { pages, guideIndex, guideCount, guideHistory, snapshot } = get()
+      const page = pages[guideIndex]
+      if (!page?.action || guideIndex !== guideHistory.length || pageReady(page, snapshot, guideCount)) return
+      const count = single ? 1 : page.count - guideCount
+      const action = page.action
+      const counted = action.type === 'pulses' || action.type === 'riscStep'
+      const entries = executeActions([counted ? { ...action, count } : action])
+      sync(set, get, entries, { guideCount: page.setting ? 0 : guideCount + count, autoRunning: false, toast: null })
+    },
+
+    viewGuidePage: (index) => {
+      const state = get()
+      const page = state.pages[index]
+      if (!page || index > state.guideHistory.length) return
+      set({ guideIndex: index, selectedStep: page.step, toast: null })
+    },
+
+    nextGuidePage: () => {
+      const state = get()
+      const { guideIndex, pages, snapshot, guideCount, guideHistory } = state
+      const current = pages[guideIndex]
+      const next = pages[guideIndex + 1]
+      if (!next) return
+      if (guideIndex < guideHistory.length) return state.viewGuidePage(guideIndex + 1)
+      if (current.action ? !pageReady(current, snapshot, guideCount) : !state.stepDone[current.step]) return
+      sync(set, get, [], {
+        guideIndex: guideIndex + 1, guideCount: 0, selectedStep: next.step,
+        guideHistory: [...guideHistory, snapshot], toast: null,
+      })
+    },
+
+    restartGuidePage: () => {
+      const { labId, guideIndex, pages } = get()
+      const page = pages[guideIndex]
+      if (!page) return
+      const target = page.action ? guideIndex : pages.findIndex(item => item.step === page.step)
+      get().selectLab(labId)
+      for (let index = 0; index < target; index++) {
+        if (pages[index].action) get().runGuideTask()
+        get().nextGuidePage()
+        if (get().guideIndex === index) return
+      }
     },
 
     runAllSteps: () => {
       const state = get()
       const lab = getLab(state.labId)
       if (lab.steps.length === 0) return
-      set({ autoRunning: false, toast: null, stepDone: lab.steps.map(() => false) })
+      set({ autoRunning: false, toast: null, stepDone: lab.steps.map(() => false), guideIndex: 0, guideHistory: [], guideCount: 0 })
       board.reset()
       for (let i = 0; i < lab.steps.length; i++) {
         const step = lab.steps[i]
-        sync(set, get, executeActions(step.actions), { selectedStep: i })
+        get().runStep(i)
         if (!step.done(get().snapshot)) {
           state.showToast(`第 ${i + 1} 步实测值与预期不符，请核对接线和程序。`, 'warn')
           return
         }
       }
-      get().showToast(`已逐步执行「${lab.title}」全部 ${lab.steps.length} 步`, 'success')
+      get().showToast(`已完成「${lab.title}」演示`, 'success')
     },
 
     runUntilOutput: () => {
@@ -643,7 +729,12 @@ export const useApp = create<AppState>((set, get) => {
 
     dismissToast: () => set({ toast: null }),
     showToast: (text, tone = 'info') => set({ toast: { id: toastSeq++, text, tone } }),
-    selectStep: (index) => set({ selectedStep: index }),
+    selectStep: (index) => {
+      const state = get()
+      const page = state.pages.findIndex(item => item.step === index)
+      if (page === state.guideHistory.length + 1 && state.stepDone[index - 1]) state.nextGuidePage()
+      else state.viewGuidePage(page)
+    },
     selectChip: (ref) => set({ selectedChip: ref }),
     setScopeTab: (tab) => set({ scopeTab: tab }),
     setZoom: (zoom) => set({ zoom: Math.max(0.7, Math.min(2.6, zoom)) }),

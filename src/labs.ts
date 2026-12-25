@@ -474,7 +474,7 @@ export const LABS: Lab[] = [
     steps: [
       {
         title: '写微程序：UA=14H，MK=示例字，编程=写',
-        detail: '把编程开关置「写」、运行方式「单步」、运行控制「运行」；UA 开关置 14H，24 位 MK 开关置示例字（见右侧位栏）。按一次启动运行。',
+        detail: '把编程开关置「写」、运行方式「单步」、运行控制「运行」；UA 开关置 14H，24 位 MK 开关按指导图置示例字。按一次启动运行。',
         observe: '28C16 在 T4 把 MK24–1 写入地址 14H；µPC 不前进。',
         actions: [{ type: 'prog', value: 'write' }, { type: 'runMode', value: 'single' }, { type: 'runControl', value: 'run' }, { type: 'ua', value: 0x14 }, { type: 'mk', value: SAMPLE_WORD }, pulse],
         done: (s) => s.rom[0x14] === SAMPLE_WORD,
@@ -482,7 +482,7 @@ export const LABS: Lab[] = [
       {
         title: '读微程序：编程=读，按启动运行',
         detail: '编程开关拨到「读」，UA 仍为 14H，按一次启动运行。T2 时刻 EEPROM 数据经三态门锁入微命令寄存器。',
-        observe: 'LMD24–1 显示的 24 位与写入的示例字完全一致（右侧 µIR 面板可逐位核对）。',
+        observe: 'LMD24–1 显示的 24 位与写入的示例字完全一致，可在微程序窗口核对微指令。',
         actions: [{ type: 'prog', value: 'read' }, { type: 'ua', value: 0x14 }, pulse],
         done: (s) => s.mir === SAMPLE_WORD && s.lastExecAddr === 0x14,
       },
@@ -544,7 +544,7 @@ export const LABS: Lab[] = [
       {
         title: '读监控程序并设置输入 KD=03H',
         detail: 'RAM 00H–0BH 已装入监控程序。[0AH]=05H 是加数；把数据开关 KD7–0 拨成 0000 0011（03H），作为 IN 指令的外设输入。',
-        observe: '右侧“存储器”面板可核对：00:00 01:10 02:0A 03:20 04:0B 05:30 06:0B 07:40 08:00 09:00 0A:05 0B:00。',
+        observe: '打开示波器的“内存”页核对程序。地址 00H–0BH 应依次为 00、10、0A、20、0B、30、0B、40、00、00、05、00。',
         actions: [{ type: 'kd', value: 0x03 }],
         done: (s) => s.kd === 0x03 && s.ram[0x00] === 0x00 && s.ram[0x01] === 0x10 && s.ram[0x0a] === 0x05,
       },
@@ -1071,7 +1071,7 @@ export const EXTENSION_LABS: Lab[] = [
     short: 'CPLD 8212',
     tag: '扩展',
     duration: '约 10 分钟',
-    goal: '用 CPLD 实现的 8212 作为输出端口，执行新 OUT 指令把 KD 输入显示到 LZD15–8。',
+    goal: '用 CPLD 实现的 8212 作为输出端口，执行新 OUT 指令把 KD 输入送到数码管。',
     theory: [
       '8212 由 CPLD 描述：DI7–0 数据输入，DO7–0 数据输出，DS1/DS2 片选，MD 方式，STB 选通，CLR 清零。DS1=0 且 DS2=1 时芯片被选中；MD=1 时由 DS1-DS2 执行锁存，MD=0 时 STB=0 锁存。',
       '实验十六在实验七模型机上只改写表 3-14 的一个微码字：1FH=010207，即 OUT R（1111 00RR）把 RS 经总线写入 8212 输出口，B1B0=10、WE=1。',
@@ -1090,7 +1090,7 @@ export const EXTENSION_LABS: Lab[] = [
       {
         title: 'OUT R0 写入 8212 输出锁存',
         detail: '再发 3 个脉冲执行 F0：1FH 用改写后的 010207 微码把 RS 送总线，B1B0=10/WE=1 在 T4 把数据锁入 8212。',
-        observe: '8212 输出=A5H，LZD15–8 显示 A5H。',
+        observe: '8212 输出=A5H，右上角数码管显示 A5。',
         actions: [pulses(3)],
         done: (s) => s.ext.out8212 === 0xa5 && s.outLatch === 0xa5,
       },
@@ -1193,7 +1193,7 @@ export const SANDBOX_LAB: Lab = {
   duration: '不限时',
   goal: '所有开关、跳线与微代码都可直接操作。用来验证自己的微程序、加法、存储器程序或故意制造总线冲突。',
   theory: [
-    '在自由模式里没有自动步骤：拨动面板上的任意开关、KD/UA/MK 位、JA6 与编程开关，右侧实时显示网表寄存器与总线状态。',
+    '在自由模式里可以拨动面板上的任意开关、KD/UA/MK 位、JA6 与编程开关，在指导书和示波器里查看实时寄存器与总线状态。',
     '“微程序”工作台可以修改 64×24 位控制存储器；修改后立即写入三片 28C16 仿真模型，单步或连续运行都会使用新微码。',
     '点击“电路与信号”可查看每个芯片的引脚电平、总线三态驱动器以及真实传播延迟下的 T1–T4 波形。',
   ],
