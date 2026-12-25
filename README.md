@@ -2,6 +2,8 @@
 
 DVCC-2012 计算机组成原理实验箱的网页模拟器。
 
+在线地址：https://fangtimmy.github.io/dvcc-c9jh-simulator/
+
 ![DVCC-2012 模拟器：左侧是指导书，右侧是实验箱面板](docs/screenshot.webp)
 
 ## 运行
