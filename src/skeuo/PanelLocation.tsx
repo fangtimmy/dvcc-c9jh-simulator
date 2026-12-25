@@ -16,7 +16,7 @@ export function PanelLocation({ ids, label, camera }: { ids: string[]; label: st
   const bottom = Math.max(...rectangles.map(rect => rect[1] + rect[3]))
   return <figure className="sk-control-location">
     <div className="sk-board-thumbnail" style={{ aspectRatio: map.image.width / map.image.height }} role="img" aria-label={'红框标出' + label + '的位置'}>
-      <img src={import.meta.env.BASE_URL + 'skeuo/vector-panel.svg'} alt="" />
+      <img src={'/skeuo/vector-panel.svg'} alt="" />
       <i style={{ left: left / map.image.width * 100 + '%', top: top / map.image.height * 100 + '%', width: (right - left) / map.image.width * 100 + '%', height: (bottom - top) / map.image.height * 100 + '%' }} />
     </div>
     <figcaption>{label}<button type="button" className="sk-find-controls" onClick={() => camera.current?.locate(ids)}>在实验箱上定位 ↗</button></figcaption>

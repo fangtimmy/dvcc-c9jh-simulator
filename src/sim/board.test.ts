@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { Board } from './board'
 import { SAMPLE_WORD, decodeMicro, dvccRom, encodeMicro, micro, microToHex, MONITOR_PROGRAM } from './microcode'
 

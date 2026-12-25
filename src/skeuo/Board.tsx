@@ -4,7 +4,7 @@ import { actionControls } from '../learning'
 import { Parts, SwitchBody, SevenSegment } from './Parts'
 import { actuate, hex, ledLevel, signalName, switchLabel, switchValue, type PanelMap, type Point, type Rect } from './panel'
 
-const boardImage = import.meta.env.BASE_URL + 'skeuo/vector-panel.svg'
+const boardImage = '/skeuo/vector-panel.svg'
 const percent = (part: number, total: number) => (part / total) * 100 + '%'
 
 const PanelControl = memo(function PanelControl({ id, style, indicate, highlighted }: { id: string; style: CSSProperties; indicate: (value: string) => void; highlighted: boolean }) {
@@ -229,7 +229,7 @@ export const Board = memo(function Board({ camera, indicate, guided = false }: {
   const { cabinet, events } = useCamera(camera)
   useEffect(() => {
     const request = new AbortController()
-    fetch(import.meta.env.BASE_URL + 'skeuo/map.json', { signal: request.signal })
+    fetch('/skeuo/map.json', { signal: request.signal })
       .then(response => response.json())
       .then(setMap)
       .catch(() => { if (!request.signal.aborted) setFailed(true) })

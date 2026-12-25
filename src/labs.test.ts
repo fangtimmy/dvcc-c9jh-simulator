@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { READINGS, STEP_OBSERVATIONS } from './observations'
 import { LABS } from './labs'
 import { useApp } from './store'

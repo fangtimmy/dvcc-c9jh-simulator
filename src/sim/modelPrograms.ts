@@ -1,11 +1,11 @@
 import { dvccRom, micro, MICRO_ROM_SIZE } from './microcode'
-import complexCard from '../../docs/manuals/C9JH2014.6/C8JHE3.txt?raw'
-import ext8255Card from '../../docs/manuals/C9JH2014.6/C8JHE4.txt?raw'
-import ext8253Card from '../../docs/manuals/C9JH2014.6/C8JHE5.txt?raw'
-import out8212Card from '../../docs/manuals/C9JH2014.6/C8JHE6.txt?raw'
-import adcCard from '../../docs/manuals/C9JH2014.6/0809.txt?raw'
-import dacCard from '../../docs/manuals/C9JH2014.6/0832.txt?raw'
-import riscCard from '../../docs/manuals/C9JH2014.6/RISC-E17.txt?raw'
+import complexCard from '../../docs/manuals/C9JH2014.6/C8JHE3.txt' with { type: 'text' }
+import ext8255Card from '../../docs/manuals/C9JH2014.6/C8JHE4.txt' with { type: 'text' }
+import ext8253Card from '../../docs/manuals/C9JH2014.6/C8JHE5.txt' with { type: 'text' }
+import out8212Card from '../../docs/manuals/C9JH2014.6/C8JHE6.txt' with { type: 'text' }
+import adcCard from '../../docs/manuals/C9JH2014.6/0809.txt' with { type: 'text' }
+import dacCard from '../../docs/manuals/C9JH2014.6/0832.txt' with { type: 'text' }
+import riscCard from '../../docs/manuals/C9JH2014.6/RISC-E17.txt' with { type: 'text' }
 import { parseProgram } from './programFile'
 
 // 实验八在表 3-6 的五条指令上增加 50H。P(1) 把它分派到 0DH，

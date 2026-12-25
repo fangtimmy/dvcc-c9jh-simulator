@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test'
 import { defaultRom, dvccRom } from './sim/microcode'
 import { parseProgram } from './sim/programFile'
 import { useApp } from './store'
